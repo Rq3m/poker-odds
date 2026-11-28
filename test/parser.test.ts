@@ -187,6 +187,18 @@ describe('dead cards', () => {
     expect(view(ok('AhKh flop Qh 7h 2c dead 9h3h'))).toMatchObject({ dead: '9♥ 3♥' });
   });
 
+  it('shorthand hands avoid dead cards and keep their shape', () => {
+    expect(view(ok('ТКо нет Тп Тб x2 банк 100 ставка 30'))).toMatchObject({ hero: 'Т♥ К♠', dead: 'Т♠ Т♦' });
+    expect(view(ok('ТКs нет Кп Тч'))).toMatchObject({ hero: 'Т♦ К♦' });
+    expect(view(ok('99 нет 9п'))).toMatchObject({ hero: '9♥ 9♦' });
+    expect(view(ok('ТК нет Кп Кч Кб'))).toMatchObject({ hero: 'Т♠ К♣' });
+  });
+
+  it('shorthand with every fitting card dead is an error', () => {
+    expect(error('ТТ нет Тп Тб Тч')).toBe('Для «ТТ» не осталось карт: все подходящие указаны как вышедшие');
+    expect(error('ТКs нет Тп Тч Тб Тт')).toMatch(/Для «ТКs» не осталось карт/);
+  });
+
   it('defaults to none', () => {
     expect(ok('Тт Кч').dead).toEqual([]);
   });

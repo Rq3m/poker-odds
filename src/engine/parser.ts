@@ -1,4 +1,4 @@
-import { HEARTS, SPADES, card, cardLabel, cardsLabel, type Card } from './cards.ts';
+import { CLUBS, DIAMONDS, HEARTS, SPADES, card, cardLabel, cardsLabel, type Card } from './cards.ts';
 
 export interface Query {
   hero: [Card, Card];
@@ -57,9 +57,15 @@ interface CardItem {
   t: boolean;
 }
 
+interface Shorthand {
+  ranks: [number, number];
+  suited: boolean;
+  token: string;
+}
+
 type TokenCards =
   | { kind: 'cards'; cards: Card[]; scripts: Script[]; hasT: boolean }
-  | { kind: 'shorthand'; cards: [Card, Card]; scripts: Script[]; hasT: boolean }
+  | { kind: 'shorthand'; hand: Shorthand; scripts: Script[]; hasT: boolean }
   | { kind: 'error'; error: string };
 
 class ParseError extends Error {}
@@ -92,7 +98,7 @@ function parse(input: string): Query {
   const dead: Card[] = [];
   let deadWord: string | null = null;
   let deadCards = 0;
-  let shorthand = false;
+  let shorthand: Shorthand | null = null;
   let street: Street | null = null;
   let streetCards = 0;
   let opponents: number | null = null;
@@ -211,8 +217,8 @@ function parse(input: string): Query {
 
     if (parsed.kind === 'shorthand') {
       if (hero.length > 0) fail(`«${token}» без мастей можно писать только вместо своих двух карт`);
-      hero.push(...parsed.cards);
-      shorthand = true;
+      hero.push(...pickCombo(parsed.hand, []));
+      shorthand = parsed.hand;
       continue;
     }
     for (const c of parsed.cards) {
@@ -242,6 +248,12 @@ function parse(input: string): Query {
   }
   if (shorthand && board.length > 0) {
     fail('Без мастей можно только до флопа. На флопе укажи масти своих карт, например: Тт Кч');
+  }
+
+  if (shorthand) {
+    const combo = pickCombo(shorthand, dead);
+    if (combo.length === 0) fail(`Для «${shorthand.token}» не осталось карт: все подходящие указаны как вышедшие`);
+    hero.splice(0, 2, ...combo);
   }
 
   const seen = new Set<Card>();
@@ -353,11 +365,23 @@ function shorthand(items: CardItem[], marker: 's' | 'o' | null, token: string): 
   if (a.rank === b.rank && marker === 's') {
     return { kind: 'error', error: `«${token}»: пара не бывает одномастной` };
   }
-  const second = marker === 's' ? SPADES : HEARTS;
   return {
     kind: 'shorthand',
-    cards: [card(a.rank, SPADES), card(b.rank, second)],
+    hand: { ranks: [a.rank, b.rank], suited: marker === 's', token },
     scripts: items.flatMap((it) => it.scripts),
     hasT: items.some((it) => it.t),
   };
+}
+
+const SUIT_ORDER = [SPADES, HEARTS, DIAMONDS, CLUBS];
+
+function pickCombo({ ranks: [a, b], suited }: Shorthand, dead: readonly Card[]): Card[] {
+  for (const s1 of SUIT_ORDER) {
+    for (const s2 of SUIT_ORDER) {
+      if (suited !== (s1 === s2)) continue;
+      const pair = [card(a, s1), card(b, s2)];
+      if (pair.every((c) => !dead.includes(c))) return pair;
+    }
+  }
+  return [];
 }
