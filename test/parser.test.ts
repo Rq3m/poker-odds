@@ -19,6 +19,7 @@ const view = (q: Query) => ({
   board: cardsLabel(q.board),
   opponents: q.opponents,
   ...(q.pot !== undefined ? { pot: q.pot, bet: q.bet } : {}),
+  ...(q.dead.length ? { dead: cardsLabel(q.dead) } : {}),
 });
 
 describe('examples from the brief', () => {
@@ -160,6 +161,52 @@ describe('pot and bet', () => {
     expect(error('Тт Кч ставка 40')).toMatch(/нужен ещё банк/);
     expect(error('Тт Кч банк ставка 40')).toMatch(/После «банк» нужна сумма/);
     expect(error('Тт Кч банк 100 ставка 0')).toMatch(/больше нуля/);
+  });
+});
+
+describe('dead cards', () => {
+  it.each(['нет', 'вышли', 'вышла', 'вышел', 'мёртвые', 'мертвые', 'мёртвая', 'мертвый', 'dead', 'Нет', 'DEAD'])(
+    '%s Кп 7ч',
+    (word) => {
+      expect(view(ok(`Тт Кч флоп Дп Вб 2т ${word} Кп 7ч`))).toMatchObject({ board: 'Д♠ В♦ 2♣', dead: 'К♠ 7♥' });
+    },
+  );
+
+  it('anywhere after the hand; the next keyword ends the clause', () => {
+    expect(view(ok('Тт Кч нет Кп флоп Дп Вб 2т ещё 2'))).toEqual({
+      hero: 'Т♣ К♥',
+      board: 'Д♠ В♦ 2♣',
+      dead: 'К♠',
+      opponents: 2,
+    });
+    expect(view(ok('Тт Кч флоп Дп Вб 2т нет Кп 7ч против 3 банк 100 ставка 20'))).toMatchObject({
+      dead: 'К♠ 7♥',
+      opponents: 3,
+      pot: 100,
+    });
+    expect(view(ok('AhKh flop Qh 7h 2c dead 9h3h'))).toMatchObject({ dead: '9♥ 3♥' });
+  });
+
+  it('defaults to none', () => {
+    expect(ok('Тт Кч').dead).toEqual([]);
+  });
+
+  it('errors', () => {
+    expect(error('Тт Кч нет')).toMatch(/После «нет» нужны карты с мастью/);
+    expect(error('Тт Кч вышли флоп Дп Вб 2т')).toMatch(/После «вышли» нужны карты/);
+    expect(error('Тт Кч нет К')).toMatch(/нет масти/);
+    expect(error('Тт Кч нет 99')).toMatch(/Вышедшие карты пиши с мастью/);
+    expect(error('нет Кп Тт Кч')).toMatch(/Сначала свои две карты, потом вышедшие/);
+    expect(error('Тт Кч нет Тт')).toBe('Карта Т♣ не может быть сразу вышедшей и в игре');
+    expect(error('Тт Кч флоп Дп Вб 2т нет Дп')).toBe('Карта Д♠ не может быть сразу вышедшей и в игре');
+    expect(error('Тт Кч нет 7ч 7ч')).toBe('Карта 7♥ указана дважды');
+    expect(error('Тт Кч нет Tп')).toMatch(/латинская T — десятка/);
+  });
+
+  it('refuses more dead cards than the deck allows', () => {
+    const many = '2т 3т 4т 5т 6т 7т 8т 9т 10т Вт Дт Кт 2б 3б 4б 5б 6б 7б 8б 9б 10б Вб Дб Кб Тб 2п 3п 4п 5п 6п';
+    expect(error(`Тт Кч против 8 нет ${many}`)).toMatch(/Слишком много вышедших карт/);
+    expect(ok(`Тт Кч нет ${many}`).dead).toHaveLength(30);
   });
 });
 

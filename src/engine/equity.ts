@@ -7,6 +7,7 @@ export interface Spot {
   board?: readonly Card[];
   villains?: readonly (readonly Card[])[];
   randomOpponents?: number;
+  dead?: readonly Card[];
 }
 
 export interface EquityOptions {
@@ -83,7 +84,7 @@ export function calculateEquity(spot: Spot, options: EquityOptions = {}): Equity
   if (villains.length + randoms < 1) throw new Error('need at least one opponent');
 
   const dead = new Uint8Array(DECK_SIZE);
-  for (const c of [...spot.hero, ...board, ...villains.flat()]) {
+  for (const c of [...spot.hero, ...board, ...villains.flat(), ...(spot.dead ?? [])]) {
     if (!(c >= 0 && c < DECK_SIZE) || dead[c]) throw new Error(`invalid or duplicate card ${c}`);
     dead[c] = 1;
   }
@@ -125,14 +126,16 @@ export const equityVsRandom = (
   board: readonly Card[],
   opponents: number,
   options?: EquityOptions,
-): EquityResult => calculateEquity({ hero, board, randomOpponents: opponents }, options);
+  dead: readonly Card[] = [],
+): EquityResult => calculateEquity({ hero, board, randomOpponents: opponents, dead }, options);
 
 export const equityVsHands = (
   hero: readonly Card[],
   villains: readonly (readonly Card[])[],
   board: readonly Card[] = [],
   options?: EquityOptions,
-): EquityResult => calculateEquity({ hero, board, villains }, options);
+  dead: readonly Card[] = [],
+): EquityResult => calculateEquity({ hero, board, villains, dead }, options);
 
 interface Context {
   deck: Card[];

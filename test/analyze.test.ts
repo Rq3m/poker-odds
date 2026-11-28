@@ -75,6 +75,12 @@ describe('analyze + formatResult', () => {
     expect(text.split('\n')[2]).toBe('Ауты 0 · на пару: 3 (тузы) → тёрн 6.4% · к риверу 12.5%');
   });
 
+  it('dead cards are marked in the first line', () => {
+    const lines = formatResult(analyze(query('AhKh flop Qh 7h 2c dead 9h 3h'))).split('\n');
+    expect(lines[0]).toBe('Т♥ К♥ | Д♥ 7♥ 2♣ · против 1 · без 9♥ 3♥');
+    expect(lines[2]).toBe('Ауты 7 (флеш) → тёрн 15.6% · к риверу 29.0%');
+  });
+
   it('never more than 5 lines', () => {
     const text = formatResult(analyze(query('Тч Кч флоп Дч 7ч 2т против 3 банк 100 ставка 25')));
     expect(text.split('\n')).toHaveLength(5);

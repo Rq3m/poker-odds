@@ -6,8 +6,8 @@ import { naive } from './naive.ts';
 const pp = (x: number) => x * 100;
 
 /** Heads-up equity by brute force over every runout with the textbook evaluator. */
-function naiveHeadsUp(hero: Card[], villain: Card[], board: Card[]): number {
-  const dead = new Set([...hero, ...villain, ...board]);
+function naiveHeadsUp(hero: Card[], villain: Card[], board: Card[], removed: Card[] = []): number {
+  const dead = new Set([...hero, ...villain, ...board, ...removed]);
   const deck = Array.from({ length: 52 }, (_, i) => i).filter((c) => !dead.has(c));
   let share = 0;
   let n = 0;
@@ -160,6 +160,42 @@ describe('vs random hands, Monte Carlo', () => {
         n++;
       }
     expect(equityVsRandom(hero, board, 1).equity).toBeCloseTo(sum / n, 12);
+  });
+});
+
+describe('dead cards', () => {
+  const hero = fromCodes('Ah Kh');
+  const villain = fromCodes('Qs Jc');
+  const board = fromCodes('Qh 7h 2c');
+  const removed = fromCodes('9h 3h');
+
+  it('change heads-up equity and match brute force', () => {
+    const live = equityVsHands(hero, [villain], board);
+    const r = equityVsHands(hero, [villain], board, {}, removed);
+    expect(r.samples).toBe(43 * 42 / 2);
+    expect(r.equity).toBeCloseTo(naiveHeadsUp(hero, villain, board, removed), 12);
+    expect(live.equity - r.equity).toBeGreaterThan(0.02);
+  });
+
+  it('change preflop equity: dead kings help aces', () => {
+    const aces = fromCodes('Ah As');
+    const kings = fromCodes('Kd Kc');
+    const r = equityVsHands(aces, [kings], [], {}, fromCodes('Kh Ks'));
+    expect(r.samples).toBe(1_370_754);
+    expect(r.equity).toBeGreaterThan(equityVsHands(aces, [kings]).equity);
+  });
+
+  it('are removed from random hands too: enumeration and Monte Carlo agree', () => {
+    const exact = equityVsRandom(hero, board, 1, {}, removed);
+    expect(exact.exact).toBe(true);
+    expect(exact.samples).toBe(990 * 903);
+    const mc = equityVsRandom(hero, board, 1, { exactLimit: 0 }, removed);
+    expect(Math.abs(mc.equity - exact.equity)).toBeLessThan(4 * mc.stdError);
+    expect(exact.equity).toBeLessThan(equityVsRandom(hero, board, 1).equity);
+  });
+
+  it('cannot overlap cards in play', () => {
+    expect(() => equityVsRandom(hero, board, 1, {}, fromCodes('Ah'))).toThrow();
   });
 });
 

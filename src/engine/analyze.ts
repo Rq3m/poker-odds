@@ -29,10 +29,10 @@ export function potOdds(pot: number, bet: number, equity: number): PotOdds {
 
 export function analyze(query: Query, options?: EquityOptions): Analysis {
   const equity = calculateEquity(
-    { hero: query.hero, board: query.board, randomOpponents: query.opponents },
+    { hero: query.hero, board: query.board, randomOpponents: query.opponents, dead: query.dead },
     options,
   );
-  const outs = findOuts(query.hero, query.board);
+  const outs = findOuts(query.hero, query.board, query.dead);
   const odds =
     query.pot !== undefined && query.bet !== undefined ? potOdds(query.pot, query.bet, equity.equity) : null;
   return { query, equity, outs, potOdds: odds, hint: hint(equity.equity, query.opponents, odds) };
@@ -61,7 +61,7 @@ const pp = (x: number): string => `${(x * 100).toFixed(1)} п.п.`;
 export function formatResult(a: Analysis): string {
   const { query, equity, outs, potOdds: odds } = a;
   const head = query.board.length ? `${cardsLabel(query.hero)} | ${cardsLabel(query.board)}` : cardsLabel(query.hero);
-  const lines = [`${head} · против ${query.opponents}`];
+  const lines = [`${head} · против ${query.opponents}` + (query.dead.length ? ` · без ${cardsLabel(query.dead)}` : '')];
 
   lines.push(`Эквити ${pct(equity.equity)}` + (equity.tie >= 0.01 ? ` · делёж ${pct(equity.tie, 0)}` : ''));
 

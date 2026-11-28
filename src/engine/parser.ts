@@ -3,6 +3,7 @@ import { HEARTS, SPADES, card, cardLabel, cardsLabel, type Card } from './cards.
 export interface Query {
   hero: [Card, Card];
   board: Card[];
+  dead: Card[];
   opponents: number;
   pot?: number;
   bet?: number;
@@ -42,6 +43,7 @@ const STREETS: Record<string, Street> = {
 const OPPONENT_WORDS = new Set(['еще', 'против', 'vs', 'x', 'х', '×']);
 const POT_WORDS = new Set(['банк', 'банке', 'пот', 'pot']);
 const BET_WORDS = new Set(['ставка', 'ставку', 'колл', 'bet', 'call']);
+const DEAD_WORDS = new Set(['нет', 'вышли', 'вышла', 'вышел', 'мертвые', 'мертвая', 'мертвый', 'dead']);
 const PLAYERS_WORD = /^(игрок|соперник|оппонент|противник|opponent|player|villain)/;
 const NUMBER = /^\d+(?:\.\d+)?$/;
 
@@ -87,6 +89,9 @@ function parse(input: string): Query {
 
   const hero: Card[] = [];
   const board: Card[] = [];
+  const dead: Card[] = [];
+  let deadWord: string | null = null;
+  let deadCards = 0;
   let shorthand = false;
   let street: Street | null = null;
   let streetCards = 0;
@@ -103,6 +108,11 @@ function parse(input: string): Query {
     if (street === 'flop' ? streetCards < 3 : streetCards !== 1) {
       fail(`После «${label}» нужно ${street === 'flop' ? '3 карты' : '1 карта'}, а указано: ${streetCards}`);
     }
+  };
+
+  const closeDead = (): void => {
+    if (deadWord && deadCards === 0) fail(`После «${deadWord}» нужны карты с мастью, например: ${deadWord} Кп 7ч`);
+    deadWord = null;
   };
 
   const setOpponents = (value: string | undefined, source: string): void => {
@@ -124,8 +134,24 @@ function parse(input: string): Query {
     const token = tokens[i]!;
     const word = keyword(token);
     const next = tokens[i + 1];
-
     const streetWord = STREETS[word];
+    const compact = /^(?:x|х|×|vs)(\d+)$/.exec(word);
+    const playersCount = NUMBER.test(token) && next !== undefined && PLAYERS_WORD.test(keyword(next));
+    const isDeadWord = DEAD_WORDS.has(word);
+    if (streetWord || compact || playersCount || isDeadWord || [OPPONENT_WORDS, POT_WORDS, BET_WORDS].some((w) => w.has(word))) {
+      closeDead();
+    }
+
+    if (isDeadWord) {
+      if (hero.length < 2) fail('Сначала свои две карты, потом вышедшие');
+      closeStreet();
+      street = null;
+      deadWord = token;
+      deadCards = 0;
+      continue;
+    }
+
+
     if (streetWord) {
       closeStreet();
       if (hero.length < 2) fail('Сначала свои две карты, потом стол');
@@ -148,12 +174,11 @@ function parse(input: string): Query {
       if (tokens[i + 1] && PLAYERS_WORD.test(keyword(tokens[i + 1]!))) i++;
       continue;
     }
-    const compact = /^(?:x|х|×|vs)(\d+)$/.exec(word);
     if (compact) {
       setOpponents(compact[1], token);
       continue;
     }
-    if (NUMBER.test(token) && next && PLAYERS_WORD.test(keyword(next))) {
+    if (playersCount) {
       setOpponents(token, next);
       i++;
       continue;
@@ -177,6 +202,13 @@ function parse(input: string): Query {
     hasT ||= parsed.hasT;
     doubleTe ||= /^[тТ]т$/.test(token);
 
+    if (deadWord) {
+      if (parsed.kind === 'shorthand') fail(`Вышедшие карты пиши с мастью: «${token}» непонятно`);
+      dead.push(...parsed.cards);
+      deadCards += parsed.cards.length;
+      continue;
+    }
+
     if (parsed.kind === 'shorthand') {
       if (hero.length > 0) fail(`«${token}» без мастей можно писать только вместо своих двух карт`);
       hero.push(...parsed.cards);
@@ -192,6 +224,7 @@ function parse(input: string): Query {
     }
   }
   closeStreet();
+  closeDead();
 
   if (hero.length < 2) {
     const seen = hero.length ? `, понятно только: ${cardsLabel(hero)}` : '';
@@ -212,8 +245,14 @@ function parse(input: string): Query {
   }
 
   const seen = new Set<Card>();
-  for (const c of [...hero, ...board]) {
-    if (seen.has(c)) fail(`Карта ${cardLabel(c)} указана дважды`);
+  for (const c of [...hero, ...board, ...dead]) {
+    if (seen.has(c)) {
+      fail(
+        dead.includes(c) && (hero.includes(c) || board.includes(c))
+          ? `Карта ${cardLabel(c)} не может быть сразу вышедшей и в игре`
+          : `Карта ${cardLabel(c)} указана дважды`,
+      );
+    }
     seen.add(c);
   }
 
@@ -221,7 +260,12 @@ function parse(input: string): Query {
   if (pot !== undefined && bet === undefined) fail('Для пот-оддс нужна ещё ставка: например, банк 120 ставка 40');
   if (bet !== undefined && bet <= 0) fail('Ставка должна быть больше нуля');
 
-  const query: Query = { hero: [hero[0]!, hero[1]!], board, opponents: opponents ?? 1 };
+  const players = opponents ?? 1;
+  if (seen.size + (5 - board.length) + 2 * players > 52) {
+    fail(`Слишком много вышедших карт: на ${players} соперников и стол колоды не хватит`);
+  }
+
+  const query: Query = { hero: [hero[0]!, hero[1]!], board, dead, opponents: players };
   if (pot !== undefined && bet !== undefined) {
     query.pot = pot;
     query.bet = bet;

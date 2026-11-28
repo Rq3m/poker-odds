@@ -135,6 +135,31 @@ describe('top-pair outs, counted apart', () => {
   });
 });
 
+describe('dead cards and outs', () => {
+  it('flush draw with two dead hearts: 7 of 45', () => {
+    const r = findOuts(fromCodes('Ah Kh'), fromCodes('Qh 7h 2c'), fromCodes('9h 3h'))!;
+    expect(r.count).toBe(7);
+    expect(r.unseen).toBe(45);
+    expect(pct(r.nextCard)).toBe(15.56);
+    expect(pct(r.byRiver)).toBe(28.99);
+    expect(r.cards.map(cardLabel)).not.toContain('9♥');
+  });
+
+  it('dead cards leave the pair group and shrink its denominator', () => {
+    const r = findOuts(fromCodes('Ac 3h'), fromCodes('Qs Jd 2c'), fromCodes('As 9d'))!;
+    expect(cardsLabel(r.pair!.cards)).toBe('Т♥ Т♦');
+    expect(r.unseen).toBe(45);
+    expect(pct(r.pair!.nextCard)).toBe(4.44);
+  });
+
+  it('on the turn: 46 minus dead', () => {
+    const r = findOuts(fromCodes('Ah Kh'), fromCodes('Qh 7h 2c 3d'), fromCodes('9h'))!;
+    expect(r.count).toBe(8);
+    expect(r.unseen).toBe(45);
+    expect(pct(r.nextCard)).toBe(17.78);
+  });
+});
+
 describe('no outs preflop or on the river', () => {
   it('returns null', () => {
     expect(findOuts(fromCodes('Ah Kh'), [])).toBeNull();

@@ -43,11 +43,16 @@ const RANKS_PLURAL = [
  * Unseen cards that lift the hero to two pair or better (straights and flushes included)
  * in a way that depends on a hole card, so the board alone does not give the same hand.
  * Top-pair cards are reported apart in `pair`, only while the hero has no pair yet.
+ * Cards in `removed` are out of the deck: never outs, and not counted as unseen.
  */
-export function findOuts(hero: readonly Card[], board: readonly Card[]): OutsResult | null {
+export function findOuts(
+  hero: readonly Card[],
+  board: readonly Card[],
+  removed: readonly Card[] = [],
+): OutsResult | null {
   if (board.length !== 3 && board.length !== 4) return null;
 
-  const dead = new Set([...hero, ...board]);
+  const dead = new Set([...hero, ...board, ...removed]);
   const boardRanks = new Set(board.map(rankOf));
   const pocketPair = rankOf(hero[0]!) === rankOf(hero[1]!);
   const current = categoryOf(evaluate([...hero, ...board]));
