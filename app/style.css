@@ -218,7 +218,7 @@ button {
 
 .row {
   display: grid;
-  grid-template-columns: 52px 1fr;
+  grid-template-columns: 66px 1fr;
   align-items: center;
 }
 
@@ -441,4 +441,68 @@ input:focus {
   color: var(--accent);
   font-weight: 600;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* modes */
+
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.tabs button {
+  height: 34px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--hint);
+}
+
+.tabs button[aria-selected='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.app:not([data-mode='versus']) .versus-only,
+.app[data-mode='versus'] .random-only {
+  display: none;
+}
+
+.duel {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+}
+
+.duel small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--hint);
+  margin-top: 4px;
+}
+
+.duel .rival {
+  text-align: right;
+}
+
+.duel .rival small {
+  margin: 0 0 4px;
+}
+
+.duel .rival .num {
+  font-size: 32px;
+  color: var(--hint);
+}
+
+.duel .rival .unit {
+  font-size: 18px;
+}
+
+.bar.split {
+  background: color-mix(in srgb, var(--bad) 55%, transparent);
 }

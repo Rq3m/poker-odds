@@ -1,9 +1,12 @@
 import { card, rankLabel, rankOf, suitOf, type Card } from '../src/engine/cards.ts';
 import { pct, type Analysis } from '../src/engine/analyze.ts';
+import type { EquityResult } from '../src/engine/equity.ts';
 import { MAX_OPPONENTS, type Query } from '../src/engine/parser.ts';
-import type { Request, Response } from './worker.ts';
+import type { Request, Response, Versus } from './worker.ts';
 
-type Zone = 'hero' | 'board' | 'dead';
+type Mode = 'random' | 'versus';
+type Zone = 'hero' | 'villain' | 'board' | 'dead';
+type Job = { kind: 'random'; query: Query } | { kind: 'versus'; spot: Versus };
 interface Target {
   zone: Zone;
   index: number;
@@ -19,7 +22,9 @@ tg?.expand();
 tg?.disableVerticalSwipes?.();
 
 const state = {
+  mode: 'random' as Mode,
   hero: [null, null] as (Card | null)[],
+  villain: [null, null] as (Card | null)[],
   board: [null, null, null, null, null] as (Card | null)[],
   dead: [] as Card[],
   target: { zone: 'hero', index: 0 } as Target,
@@ -27,7 +32,10 @@ const state = {
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const appEl = document.querySelector<HTMLElement>('.app')!;
+const tabsEl = $('tabs');
 const heroEl = $('hero');
+const villainEl = $('villain');
 const boardEl = $('board');
 const deadEl = $('dead');
 const deckEl = $('deck');
@@ -39,7 +47,7 @@ const betEl = $<HTMLInputElement>('bet');
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 let requestId = 0;
 let busy = false;
-let pending: Query | null = null;
+let pending: Job | null = null;
 let last: Response | null = null;
 
 worker.onmessage = (event: MessageEvent<Response>) => {
@@ -55,17 +63,25 @@ worker.onmessage = (event: MessageEvent<Response>) => {
   }
 };
 
-function send(query: Query): void {
+function send(job: Job): void {
   if (busy) {
-    pending = query;
+    pending = job;
     return;
   }
   busy = true;
-  worker.postMessage({ id: ++requestId, query } satisfies Request);
+  worker.postMessage({ id: ++requestId, ...job } satisfies Request);
 }
 
+const versus = () => state.mode === 'versus';
+
 const used = (): Set<Card> =>
-  new Set([...state.hero, ...state.board, ...state.dead].filter((c): c is Card => c !== null));
+  new Set(
+    [...state.hero, ...(versus() ? state.villain : []), ...state.board, ...state.dead].filter(
+      (c): c is Card => c !== null,
+    ),
+  );
+
+const cards = (list: (Card | null)[]): Card[] => list.filter((c): c is Card => c !== null);
 
 const amount = (input: HTMLInputElement): number | null => {
   const value = Number(input.value.replace(',', '.').trim());
@@ -74,30 +90,30 @@ const amount = (input: HTMLInputElement): number | null => {
 
 function problem(): string | null {
   if (state.hero.some((c) => c === null)) return 'Выбери свои две карты';
-  const filled = state.board.filter((c) => c !== null).length;
-  const prefix = state.board.findIndex((c) => c === null);
-  if (prefix !== -1 && state.board.slice(prefix).some((c) => c !== null)) return 'Заполняй стол по порядку';
+  if (versus() && state.villain.some((c) => c === null)) return 'Выбери две карты соперника';
+  const filled = cards(state.board).length;
+  const gap = state.board.indexOf(null);
+  if (gap !== -1 && state.board.slice(gap).some((c) => c !== null)) return 'Заполняй стол по порядку';
   if (filled === 1 || filled === 2) return `Добавь ещё ${3 - filled} ${filled === 2 ? 'карту' : 'карты'} флопа`;
+  if (versus()) return null;
   if (used().size + (5 - filled) + 2 * state.opponents > 52) return 'Слишком много вышедших карт';
-  const bet = amount(betEl);
-  if (bet === 0) return 'Колл должен быть больше нуля';
+  if (amount(betEl) === 0) return 'Колл должен быть больше нуля';
   return null;
 }
 
-function buildQuery(): Query {
-  const query: Query = {
-    hero: [state.hero[0]!, state.hero[1]!],
-    board: state.board.filter((c): c is Card => c !== null),
-    dead: [...state.dead],
-    opponents: state.opponents,
-  };
+function job(): Job {
+  const board = cards(state.board);
+  const dead = [...state.dead];
+  if (versus()) return { kind: 'versus', spot: { hero: cards(state.hero), villain: cards(state.villain), board, dead } };
+
+  const query: Query = { hero: [state.hero[0]!, state.hero[1]!], board, dead, opponents: state.opponents };
   const pot = amount(potEl);
   const bet = amount(betEl);
   if (pot !== null && bet !== null && bet > 0) {
     query.pot = pot;
     query.bet = bet;
   }
-  return query;
+  return { kind: 'random', query };
 }
 
 function recalc(): void {
@@ -109,27 +125,28 @@ function recalc(): void {
     return;
   }
   resultEl.classList.add('pending');
-  send(buildQuery());
+  send(job());
 }
 
-function cardFace(c: Card, extra = ''): string {
-  return `<span class="face s${suitOf(c)} ${extra}"><b>${rankLabel(rankOf(c))}</b><i>${SUITS[suitOf(c)]}</i></span>`;
-}
-
-const isTarget = (zone: Zone, index: number) => state.target.zone === zone && state.target.index === index;
-
-function renderSlots(): void {
-  heroEl.innerHTML = state.hero.map((c, i) => slot('hero', i, c)).join('');
-  boardEl.innerHTML = state.board.map((c, i) => slot('board', i, c, STREET_NAMES[i]!)).join('');
-  deadEl.innerHTML =
-    state.dead.map((c, i) => `<button class="slot filled mini" data-zone="dead" data-index="${i}">${cardFace(c)}</button>`).join('') +
-    `<button class="slot add${state.target.zone === 'dead' ? ' active' : ''}" data-zone="dead" data-index="-1" aria-label="Добавить вышедшую карту">+</button>`;
+function cardFace(c: Card): string {
+  return `<span class="face s${suitOf(c)}"><b>${rankLabel(rankOf(c))}</b><i>${SUITS[suitOf(c)]}</i></span>`;
 }
 
 function slot(zone: Zone, index: number, c: Card | null, caption = ''): string {
-  const active = isTarget(zone, index) ? ' active' : '';
+  const active = state.target.zone === zone && state.target.index === index ? ' active' : '';
   const body = c === null ? `<span class="empty">${caption}</span>` : cardFace(c);
   return `<button class="slot${c === null ? '' : ' filled'}${active}" data-zone="${zone}" data-index="${index}">${body}</button>`;
+}
+
+function renderSlots(): void {
+  heroEl.innerHTML = state.hero.map((c, i) => slot('hero', i, c)).join('');
+  villainEl.innerHTML = state.villain.map((c, i) => slot('villain', i, c)).join('');
+  boardEl.innerHTML = state.board.map((c, i) => slot('board', i, c, STREET_NAMES[i]!)).join('');
+  deadEl.innerHTML =
+    state.dead
+      .map((c, i) => `<button class="slot filled mini" data-zone="dead" data-index="${i}">${cardFace(c)}</button>`)
+      .join('') +
+    `<button class="slot add${state.target.zone === 'dead' ? ' active' : ''}" data-zone="dead" data-index="-1" aria-label="Добавить вышедшую карту">+</button>`;
 }
 
 function renderDeck(): void {
@@ -138,18 +155,28 @@ function renderDeck(): void {
     (suit) =>
       `<div class="suit-row">${Array.from({ length: 13 }, (_, k) => {
         const c = card(12 - k, suit);
-        const off = taken.has(c);
-        return `<button class="pick s${suit}" data-card="${c}" ${off ? 'disabled' : ''} aria-label="${rankLabel(rankOf(c))}${SUITS[suit]}">${rankLabel(rankOf(c))}<i>${SUITS[suit]}</i></button>`;
+        const label = rankLabel(rankOf(c));
+        return `<button class="pick s${suit}" data-card="${c}" ${taken.has(c) ? 'disabled' : ''} aria-label="${label}${SUITS[suit]}">${label}<i>${SUITS[suit]}</i></button>`;
       }).join('')}</div>`,
   ).join('');
   deckEl.classList.toggle('dead-mode', state.target.zone === 'dead');
 }
 
-function renderOpponents(): void {
+function renderControls(): void {
+  appEl.dataset.mode = state.mode;
+  for (const tab of tabsEl.querySelectorAll<HTMLButtonElement>('button')) {
+    tab.setAttribute('aria-selected', String(tab.dataset.mode === state.mode));
+  }
   opponentsEl.innerHTML = Array.from({ length: MAX_OPPONENTS }, (_, i) => {
     const n = i + 1;
     return `<button class="${n === state.opponents ? 'on' : ''}" data-n="${n}">${n}</button>`;
   }).join('');
+}
+
+function render(): void {
+  renderControls();
+  renderSlots();
+  renderDeck();
 }
 
 function renderResult(message?: string): void {
@@ -159,11 +186,13 @@ function renderResult(message?: string): void {
     return;
   }
   if (!last) return;
-  const { analysis, ms } = last;
-  resultEl.innerHTML = resultView(analysis, ms);
+  resultEl.innerHTML = last.kind === 'random' ? randomView(last.analysis, last.ms) : versusView(last.equity, last.ms);
 }
 
-function resultView(a: Analysis, ms: number): string {
+const foot = (equity: EquityResult, ms: number) =>
+  `<p class="foot">${equity.exact ? 'точный перебор' : `±${(equity.stdError * 100).toFixed(1)} п.п.`} · ${Math.max(1, Math.round(ms))} мс</p>`;
+
+function randomView(a: Analysis, ms: number): string {
   const { equity, outs, potOdds: odds } = a;
   const value = equity.equity;
   const lines: string[] = [];
@@ -184,7 +213,6 @@ function resultView(a: Analysis, ms: number): string {
 
   const marker = odds ? `<span class="need" style="left:${(odds.required * 100).toFixed(1)}%"></span>` : '';
   const verdict = odds ? (Math.abs(odds.margin) < 0.02 ? 'edge' : odds.profitable ? 'good' : 'bad') : '';
-  const method = equity.exact ? 'точный перебор' : `±${(equity.stdError * 100).toFixed(1)} п.п.`;
 
   return `
     <div class="headline">
@@ -197,33 +225,60 @@ function resultView(a: Analysis, ms: number): string {
     <div class="bar"><span class="fill" style="width:${(value * 100).toFixed(1)}%"></span>${marker}</div>
     ${lines.length ? `<ul class="outs">${lines.join('')}</ul>` : ''}
     ${odds ? `<p class="odds ${verdict}">Нужно ${pct(odds.required)} · ${a.hint[0]!.toLowerCase()}${a.hint.slice(1)}</p>` : `<p class="hint">${a.hint}</p>`}
-    <p class="foot">${method} · ${Math.max(1, Math.round(ms))} мс</p>`;
+    ${foot(equity, ms)}`;
 }
 
-function render(): void {
-  renderSlots();
-  renderDeck();
-  renderOpponents();
+function versusView(e: EquityResult, ms: number): string {
+  const mine = e.equity;
+  const theirs = 1 - mine;
+  const lose = 1 - e.win - e.tie;
+  return `
+    <div class="duel">
+      <div class="equity"><span class="num">${(mine * 100).toFixed(1)}</span><span class="unit">%</span><small>я</small></div>
+      <div class="equity rival"><small>соперник</small><span class="num">${(theirs * 100).toFixed(1)}</span><span class="unit">%</span></div>
+    </div>
+    <div class="bar split"><span class="fill" style="width:${(mine * 100).toFixed(1)}%"></span></div>
+    <p class="hint">Выигрыш ${pct(e.win)} · проигрыш ${pct(lose)}${e.tie >= 0.001 ? ` · делёж ${pct(e.tie)}` : ''}</p>
+    ${foot(e, ms)}`;
+}
+
+function order(): Target[] {
+  const zones: Zone[] = versus() ? ['hero', 'villain', 'board'] : ['hero', 'board'];
+  return zones.flatMap((zone) => (zone === 'board' ? [0, 1, 2, 3, 4] : [0, 1]).map((index) => ({ zone, index })));
 }
 
 function nextEmpty(): Target {
-  const h = state.hero.indexOf(null);
-  if (h !== -1) return { zone: 'hero', index: h };
-  const b = state.board.indexOf(null);
-  if (b !== -1) return { zone: 'board', index: b };
-  return { zone: 'board', index: 4 };
+  return order().find(({ zone, index }) => (state[zone] as (Card | null)[])[index] === null) ?? { zone: 'board', index: 4 };
 }
 
 function place(c: Card): void {
   const { zone, index } = state.target;
-  if (zone === 'dead') {
-    state.dead.push(c);
-  } else {
+  if (zone === 'dead') state.dead.push(c);
+  else {
     state[zone][index] = c;
     state.target = nextEmpty();
   }
   tg?.HapticFeedback?.selectionChanged();
 }
+
+function switchMode(mode: Mode): void {
+  if (mode === state.mode) return;
+  state.mode = mode;
+  if (versus()) {
+    const taken = new Set([...state.hero, ...state.board, ...state.dead]);
+    state.villain = state.villain.map((c) => (c !== null && taken.has(c) ? null : c));
+  }
+  state.target = nextEmpty();
+  tg?.HapticFeedback?.selectionChanged();
+}
+
+tabsEl.addEventListener('click', (event) => {
+  const tab = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
+  if (!tab) return;
+  switchMode(tab.dataset.mode as Mode);
+  render();
+  recalc();
+});
 
 deckEl.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-card]');
@@ -243,7 +298,7 @@ document.querySelector('.table')!.addEventListener('click', (event) => {
     if (index === -1) state.target = state.target.zone === 'dead' ? nextEmpty() : { zone: 'dead', index: -1 };
     else state.dead.splice(index, 1);
   } else {
-    if (state[zone][index] !== null) state[zone][index] = null;
+    state[zone][index] = null;
     state.target = { zone, index };
   }
   tg?.HapticFeedback?.impactOccurred('light');
@@ -256,7 +311,7 @@ opponentsEl.addEventListener('click', (event) => {
   if (!button) return;
   state.opponents = Number(button.dataset.n);
   tg?.HapticFeedback?.selectionChanged();
-  renderOpponents();
+  renderControls();
   recalc();
 });
 
@@ -264,6 +319,7 @@ for (const input of [potEl, betEl]) input.addEventListener('input', recalc);
 
 $('reset').addEventListener('click', () => {
   state.hero = [null, null];
+  state.villain = [null, null];
   state.board = [null, null, null, null, null];
   state.dead = [];
   state.target = { zone: 'hero', index: 0 };
