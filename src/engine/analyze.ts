@@ -1,6 +1,6 @@
 import { cardsLabel } from './cards.ts';
 import { calculateEquity, type EquityOptions, type EquityResult } from './equity.ts';
-import { findOuts, type OutsResult } from './outs.ts';
+import { findOuts, type Chances, type OutsResult } from './outs.ts';
 import type { Query } from './parser.ts';
 
 export interface PotOdds {
@@ -66,21 +66,24 @@ export function formatResult(a: Analysis): string {
   lines.push(`Эквити ${pct(equity.equity)}` + (equity.tie >= 0.01 ? ` · делёж ${pct(equity.tie, 0)}` : ''));
 
   if (outs) {
-    if (outs.count === 0) lines.push('Аутов на усиление нет');
-    else {
+    const chances = (c: Chances): string =>
+      outs.street === 'flop' ? `тёрн ${pct(c.nextCard)} · к риверу ${pct(c.byRiver)}` : `ривер ${pct(c.nextCard)}`;
+    const pair = outs.pair && `на пару: ${outs.pair.count} (${outs.pair.groups.map((g) => g.label).join(', ')})`;
+
+    if (outs.count > 0) {
       const groups =
         outs.groups.length === 1
           ? outs.groups[0]!.label
           : outs.groups.map((g) => `${g.label} ${g.cards.length}`).join(', ');
-      const chances =
-        outs.street === 'flop'
-          ? `тёрн ${pct(outs.nextCard)} · к риверу ${pct(outs.byRiver)}`
-          : `ривер ${pct(outs.nextCard)}`;
-      lines.push(`Ауты ${outs.count} (${groups}) → ${chances}`);
+      lines.push(`Ауты ${outs.count} (${groups}) → ${chances(outs)}`);
+      if (outs.pair) lines.push(`${pair![0]!.toUpperCase()}${pair!.slice(1)} → ${chances(outs.pair)}`);
+    } else if (outs.pair) {
+      lines.push(`Ауты 0 · ${pair} → ${chances(outs.pair)}`);
+    } else {
+      lines.push('Аутов на усиление нет');
     }
   }
 
-  if (odds) lines.push(`Пот-оддс: нужно ${pct(odds.required)} · у тебя ${pct(equity.equity)}`);
-  lines.push(a.hint);
+  lines.push(odds ? `Пот-оддс: нужно ${pct(odds.required)} → ${a.hint[0]!.toLowerCase()}${a.hint.slice(1)}` : a.hint);
   return lines.join('\n');
 }

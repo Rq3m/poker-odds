@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardsLabel, fromCodes } from '../src/engine/cards.ts';
+import { cardLabel, cardsLabel, fromCodes } from '../src/engine/cards.ts';
 import { findOuts } from '../src/engine/outs.ts';
 
 const outs = (hero: string, board: string) => findOuts(fromCodes(hero), fromCodes(board))!;
@@ -86,6 +86,52 @@ describe('outs on the turn', () => {
     expect(cardsLabel(r.cards)).toBe('9♠ 9♥ 9♦ 9♣');
     const plain = outs('Kc 2c', '5d 6s 7c 8h');
     expect(plain.count).toBe(0);
+  });
+});
+
+describe('top-pair outs, counted apart', () => {
+  it('ace-high with no draw: 3 aces, nothing strong', () => {
+    const r = outs('Ac 3h', 'Qs Jd 2c');
+    expect(r.count).toBe(0);
+    expect(r.pair!.count).toBe(3);
+    expect(r.pair!.groups.map((g) => g.label)).toEqual(['тузы']);
+    expect(cardsLabel(r.pair!.cards)).toBe('Т♠ Т♥ Т♦');
+    expect(pct(r.pair!.nextCard)).toBe(6.38);
+    expect(pct(r.pair!.byRiver)).toBe(12.49);
+  });
+
+  it('flush draw with two overcards: 9 strong, 6 to top pair', () => {
+    const r = outs('Ah Kh', 'Qh 7h 2c');
+    expect(r.count).toBe(9);
+    expect(r.pair!.count).toBe(6);
+    expect(cardsLabel(r.pair!.cards)).toBe('Т♠ Т♦ Т♣ К♠ К♦ К♣');
+    expect(pct(r.byRiver)).toBe(34.97);
+    expect(pct(r.pair!.byRiver)).toBe(24.14);
+  });
+
+  it('a card that is already a strong out is not counted again', () => {
+    const r = outs('Ah Kc', 'Qc 7c 2c');
+    expect(r.cards.map(cardLabel)).toContain('Т♣');
+    expect(cardsLabel(r.pair!.cards)).toBe('Т♠ Т♦ К♠ К♥ К♦');
+  });
+
+  it('only hole cards above the whole board count', () => {
+    expect(outs('Kc 9h', 'Qs Td 2c').pair!.groups.map((g) => g.label)).toEqual(['короли']);
+    expect(outs('Jc 9h', 'Qs Td 2c').pair).toBeNull();
+  });
+
+  it('no pair group once the hero has a pair', () => {
+    expect(outs('7c 7d', 'Ac Qs 2h').pair).toBeNull();
+    expect(outs('Ah Kd', 'Ac 7s 2h').pair).toBeNull();
+    expect(outs('Ah Kd', '7c 7s 2h').pair).toBeNull();
+  });
+
+  it('on the turn: 6 of 46', () => {
+    const r = outs('Ah Kd', 'Qs 7h 2c 3d');
+    expect(r.count).toBe(0);
+    expect(r.pair!.count).toBe(6);
+    expect(r.pair!.byRiver).toBe(r.pair!.nextCard);
+    expect(pct(r.pair!.nextCard)).toBe(13.04);
   });
 });
 

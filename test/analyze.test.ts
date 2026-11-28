@@ -49,8 +49,8 @@ describe('analyze + formatResult', () => {
         'Т♥ К♥ | Д♥ 7♥ 2♣ · против 1',
         'Эквити 72.7%',
         'Ауты 9 (флеш) → тёрн 19.1% · к риверу 35.0%',
-        'Пот-оддс: нужно 20.0% · у тебя 72.7%',
-        'Колл окупается с запасом 52.7 п.п.',
+        'На пару: 6 (тузы, короли) → тёрн 12.8% · к риверу 24.1%',
+        'Пот-оддс: нужно 20.0% → колл окупается с запасом 52.7 п.п.',
       ].join('\n'),
     );
   });
@@ -67,6 +67,17 @@ describe('analyze + formatResult', () => {
   it('turn: chance for the river only', () => {
     const text = formatResult(analyze(query('9п 8п флоп 7б 6т 2ч терн Кб')));
     expect(text).toContain('Ауты 8 (стрит) → ривер 17.4%');
+    expect(text).not.toContain('на пару');
+  });
+
+  it('only top-pair outs: one line', () => {
+    const text = formatResult(analyze(query('Тт3ч флоп Дп Вб 2т ещё 2')));
+    expect(text.split('\n')[2]).toBe('Ауты 0 · на пару: 3 (тузы) → тёрн 6.4% · к риверу 12.5%');
+  });
+
+  it('never more than 5 lines', () => {
+    const text = formatResult(analyze(query('Тч Кч флоп Дч 7ч 2т против 3 банк 100 ставка 25')));
+    expect(text.split('\n')).toHaveLength(5);
   });
 
   it('split share is shown when it matters', () => {
@@ -75,7 +86,8 @@ describe('analyze + formatResult', () => {
   });
 
   it('no outs', () => {
-    const text = formatResult(analyze(query('Тт3ч флоп Дп Вб 2т ещё 2 банк 100 ставка 25')));
+    const text = formatResult(analyze(query('9т 3ч флоп Дп Вб 2т ещё 2 банк 100 ставка 25')));
     expect(text.split('\n')[2]).toBe('Аутов на усиление нет');
+    expect(text.split('\n')[3]).toBe('Пот-оддс: нужно 20.0% → колл не окупается: не хватает 7.8 п.п.');
   });
 });
