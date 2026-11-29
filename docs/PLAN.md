@@ -16,10 +16,13 @@ Only Sergey uses it. No real money features, no poker-site integration, no scree
 
 1. Done (PR #1): engine + tests against known equities, dead cards, top-pair outs.
 2. Done (PR #1, #2): Telegram Mini App on GitHub Pages (`rq3m.github.io/poker-odds`), «Против случайных» and «Рука против руки» tabs.
-3. Opponent style: тайт / обычный / луз switch (default обычный, `любые` keeps any two cards); villains drawn from preflop ranges (top 15 / 30 / 55% by equity vs a random hand). Tested like the engine.
+3. Done (PR #3): opponent style: тайт / обычный / луз switch (default обычный, `любые` keeps any two cards); villains drawn from preflop ranges (top 15 / 30 / 55% by equity vs a random hand). Tested like the engine.
 4. Done: input and redesign in concept «Стикер» (picked from three in `design/concepts/`):
    - rank-then-suit card picker, haptic feedback on every tap, swipe = new hand (opponents kept);
    - outs highlighted in the deck; history of recent hands;
    - colored verdict plate: green «Колл», yellow «На грани», red «Фолд»;
    - bright, playful look; classic red/black cards; noticeable animations that never delay input; equity as the big number; sound off by default with a toggle.
-5. Later: text input in bot chat, server deployment.
+5. Offline and board analysis: works without network after first load (service worker); next-card grid with hero equity after each possible turn/river card; villain hand distribution (set, two pair, flush draw…) given style and board.
+6. Villain actions after the flop: check / bet / raise per street narrows the villain's range; equity recomputed. Tested like the engine.
+7. Session stats and trainer: hands, calls, all-in luck (won vs expected by equity, chips entered by Sergey); trainer mode «guess equity / call-fold» with the exact answer.
+8. Later: text input in bot chat (the bot is @TERN_TUAPSE_BOT, backend belongs to the Tern project), server deployment.
