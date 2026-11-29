@@ -1,15 +1,19 @@
 import { card, rankLabel as engineRankLabel, rankOf, suitOf, type Card } from '../src/engine/cards.ts';
 import { pct, type Analysis } from '../src/engine/analyze.ts';
 import type { EquityResult } from '../src/engine/equity.ts';
+import { NEXT_CARD_BAND, shiftOf, type NextCardResult } from '../src/engine/nextcard.ts';
 import { findOuts, type OutsResult } from '../src/engine/outs.ts';
 import { MAX_OPPONENTS, type Query } from '../src/engine/parser.ts';
 import { DEFAULT_STYLE, styleLabel, type Style } from '../src/engine/ranges.ts';
+import { FEATURE_LABELS, FLUSH_DRAW, GUTSHOT, OPEN_ENDED, type VillainHands } from '../src/engine/villain.ts';
 import { parseHistory, shortWord, upsert, verdictOf, type Entry, type Tone } from './history.ts';
 import type { Request, Response, Versus } from './worker.ts';
 
 type Mode = 'random' | 'versus';
 type Zone = 'hero' | 'villain' | 'board' | 'dead';
 type Job = { kind: 'random'; query: Query } | { kind: 'versus'; spot: Versus };
+type Insight = 'next' | 'villain';
+type Main = Extract<Response, { kind: 'random' | 'versus' | 'error' }>;
 interface Target {
   zone: Zone;
   index: number;
@@ -106,6 +110,10 @@ const ranksEl = $('ranks');
 const suitsEl = $('suits');
 const historyEl = $('history');
 const historyListEl = $('history-list');
+const insightEl = $('insight');
+const insightTitleEl = $('insight-title');
+const insightNoteEl = $('insight-note');
+const insightBodyEl = $('insight-body');
 
 function newId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -181,9 +189,9 @@ const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'modu
 let requestId = 0;
 let busy = false;
 let pending: Job | null = null;
-let last: Response | null = null;
+let last: Main | null = null;
 
-worker.onmessage = (event: MessageEvent<Response>) => {
+worker.onmessage = (event: MessageEvent<Main>) => {
   busy = false;
   if (event.data.id === requestId) {
     last = event.data;
@@ -354,6 +362,12 @@ function outsView(outs: OutsResult | null): string {
   return `<ul class="outs">${rows.join('')}</ul>`;
 }
 
+function actionsView(q: Query): string {
+  if (q.board.length < 3) return '';
+  const next = q.board.length < 5 ? `<button type="button" data-insight="next">Следующая карта</button>` : '';
+  return `<div class="acts">${next}<button type="button" data-insight="villain">Что у соперника</button></div>`;
+}
+
 function randomView(a: Analysis, ms: number): string {
   const { equity, potOdds: odds } = a;
   const v = verdictOf(a);
@@ -367,6 +381,7 @@ function randomView(a: Analysis, ms: number): string {
     <div class="plate ${v.tone}"><b>${v.word}</b><span>${v.lines.join('<br>')}</span></div>
     <div class="meter" aria-hidden="true"><i style="width:${fmt(equity.equity)}%"></i>${odds ? `<s style="left:${fmt(odds.required)}%"></s>` : ''}</div>
     ${outsView(a.outs)}
+    ${actionsView(a.query)}
     <div class="confetti" aria-hidden="true">${CONFETTI}</div>`;
 }
 
@@ -510,7 +525,7 @@ function restore(entry: Entry): void {
 
 function syncBackButton(): void {
   if (!tgAtLeast('6.1')) return;
-  if (picking || !historyEl.hidden) tg!.BackButton?.show();
+  if (picking || insightKind || !historyEl.hidden) tg!.BackButton?.show();
   else tg!.BackButton?.hide();
 }
 
@@ -549,6 +564,165 @@ function closeHistory(): void {
   historyEl.hidden = true;
   syncBackButton();
 }
+
+/* ---------- next card, villain hands ---------- */
+
+const insightWorker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+const insightCache = new Map<string, Response>();
+const inFlight = new Map<number, string>();
+let insightKind: Insight | null = null;
+let insightQuery: Query | null = null;
+let insightId = 0;
+let insightKey = '';
+let gridPick: Card | null = null;
+
+const keyOf = (kind: Insight, q: Query) => JSON.stringify([kind, q.hero, q.board, q.dead, q.opponents, q.style]);
+
+insightWorker.onmessage = (event: MessageEvent<Response>) => {
+  const response = event.data;
+  const key = inFlight.get(response.id)!;
+  inFlight.delete(response.id);
+  if (insightCache.size > 24) insightCache.clear();
+  insightCache.set(key, response);
+  if (insightKind && key === insightKey) renderInsight(response);
+};
+
+function openInsight(kind: Insight): void {
+  if (!last || last.kind !== 'random') return;
+  const query = last.analysis.query;
+  insightKind = kind;
+  insightQuery = query;
+  insightKey = keyOf(kind, query);
+  gridPick = null;
+  insightEl.hidden = false;
+  insightTitleEl.textContent = kind === 'next' ? 'Следующая карта' : 'Что у соперника';
+  insightNoteEl.textContent =
+    kind === 'next'
+      ? `${query.board.length === 3 ? 'тёрн' : 'ривер'} · против ${query.opponents} · ${styleLabel(query.style, query.opponents)}`
+      : `${STREET_BY_COUNT[query.board.length]} · диапазон: ${styleLabel(query.style, 1)}`;
+  const cached = insightCache.get(insightKey);
+  if (cached) renderInsight(cached);
+  else {
+    insightBodyEl.innerHTML = '<p class="wait">Считаю…</p>';
+    if (![...inFlight.values()].includes(insightKey)) {
+      inFlight.set(++insightId, insightKey);
+      insightWorker.postMessage({ id: insightId, kind, query } satisfies Request);
+    }
+  }
+  syncBackButton();
+}
+
+function closeInsight(): void {
+  if (!insightKind) return;
+  insightKind = null;
+  insightEl.hidden = true;
+  syncBackButton();
+}
+
+function renderInsight(response: Response): void {
+  if (response.kind === 'error') insightBodyEl.innerHTML = `<p class="wait">${response.message}</p>`;
+  else if (response.kind === 'next') insightBodyEl.innerHTML = gridView(response.grid, response.ms);
+  else if (response.kind === 'villain') insightBodyEl.innerHTML = villainView(response.villain, response.ms);
+}
+
+const plural = (n: number, one: string, few: string, many: string) => {
+  const t = n % 100;
+  const u = n % 10;
+  return t >= 11 && t <= 14 ? many : u === 1 ? one : u >= 2 && u <= 4 ? few : many;
+};
+const cardsWord = (n: number) => `${n} ${plural(n, 'карта', 'карты', 'карт')}`;
+const pp = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)} п.п.`;
+
+/** The equity on the result card: the grid is read against what the player sees. */
+const equityNow = (): number => (last?.kind === 'random' ? last.analysis.equity.equity : 0);
+
+function gridView(grid: NextCardResult, ms: number): string {
+  const q = insightQuery!;
+  const now = equityNow();
+  const byCard = new Map(grid.cards.map((c) => [c.card, c]));
+  const where = new Map<Card, string>();
+  for (const c of q.hero) where.set(c, 'моя');
+  for (const c of q.board) where.set(c, 'на столе');
+  for (const c of q.dead) where.set(c, 'вышла');
+  const counts = { up: 0, same: 0, down: 0 };
+  for (const c of grid.cards) if (c.equity !== null) counts[shiftOf(c.equity, now)]++;
+
+  const head = `<i></i>${Array.from({ length: 13 }, (_, k) => `<b>${rankLabel(12 - k)}</b>`).join('')}`;
+  const rows = PICKER_SUITS.map((s) => {
+    const cells = Array.from({ length: 13 }, (_, k) => {
+      const c = card(12 - k, s);
+      const known = where.get(c);
+      if (known) return `<span class="cell x" aria-label="${cardLabel(c)}: ${known}"></span>`;
+      const e = byCard.get(c)!;
+      if (e.equity === null) return `<button type="button" class="cell" data-card="${c}" aria-label="${cardLabel(c)}"></button>`;
+      const shift = shiftOf(e.equity, now);
+      const big = Math.abs(e.equity - now) >= 0.1 ? ' big' : '';
+      const on = gridPick === c ? ' on' : '';
+      return `<button type="button" class="cell ${shift}${big}${on}" data-card="${c}" aria-label="${cardLabel(c)}: ${fmt(e.equity)}%"></button>`;
+    }).join('');
+    return `<i class="${s === 1 || s === 2 ? 'red' : ''}">${SUIT_GLYPH[s]}</i>${cells}`;
+  }).join('');
+
+  const pick = gridPick === null ? null : byCard.get(gridPick);
+  const street = grid.street === 'turn' ? 'на тёрне' : 'на ривере';
+  const detail = pick
+    ? pick.equity === null
+      ? `${chip(pick.card)}<span>у соперника не остаётся рук из диапазона</span>`
+      : `${chip(pick.card)}<span>${street} <b>${fmt(pick.equity)}%</b>${grid.exact ? '' : ` <small>±${(pick.stdError * 100).toFixed(1)}</small>`}</span><em class="${shiftOf(pick.equity, now)}">${pp(pick.equity - now)}</em>`
+    : '<span class="hint">Нажми на карту, покажу точное эквити</span>';
+  const accuracyLine = grid.exact ? 'точно' : `каждая карта ±${(grid.maxStdError * 100).toFixed(1)} п.п. или точнее`;
+
+  return `
+    <p class="sum"><span class="up">Хорошо: ${cardsWord(counts.up)}</span><span class="down">Плохо: ${counts.down}</span><span class="same">Так же: ${counts.same}</span></p>
+    <p class="now">сейчас <b>${fmt(now)}%</b> · «так же» значит ±${Math.round(NEXT_CARD_BAND * 100)} п.п.</p>
+    <div class="grid">${head}${rows}</div>
+    <div class="pick">${detail}</div>
+    <p class="acc">${accuracyLine} · ${Math.max(1, Math.round(ms))} мс</p>`;
+}
+
+const share = (p: number) => (p > 0 && p < 0.001 ? '<0.1%' : `${(p * 100).toFixed(1)}%`);
+
+function villainView(v: VillainHands, ms: number): string {
+  const multi = v.atLeastOne;
+  const row = (f: number) => {
+    const p = v.chance[f]!;
+    const any = multi ? multi.chance[f]! : p;
+    return `<li><span class="nm">${FEATURE_LABELS[f]}</span><span class="bar"><i style="width:${(any * 100).toFixed(1)}%"></i>${multi ? `<s style="width:${(p * 100).toFixed(1)}%"></s>` : ''}</span><b>${share(p)}</b>${multi ? `<b class="any">${share(any)}</b>` : ''}</li>`;
+  };
+  const sorted = (features: number[]) =>
+    features.filter((f) => v.chance[f]! > 0 || (multi?.chance[f] ?? 0) > 0).sort((a, b) => v.chance[b]! - v.chance[a]! || a - b);
+  const made = sorted([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  const draws = v.draws ? sorted([FLUSH_DRAW, OPEN_ENDED, GUTSHOT]) : [];
+  const list = multi ? 'vh multi' : 'vh';
+  const cols = multi ? `<p class="cols"><span>у одного</span><span>хотя бы у одного из ${v.opponents}</span></p>` : '';
+  const drawBlock = v.draws
+    ? `<p class="lbl">Дро</p>${draws.length ? `<ul class="${list}">${draws.map(row).join('')}</ul>` : '<p class="quiet">Дро нет ни у одной руки</p>'}`
+    : '';
+  const se = multi ? Math.max(...multi.stdError) : 0;
+  const foot = `точно по ${v.combos} ${plural(v.combos, 'руке', 'рукам', 'рукам')}${multi ? ` · «хотя бы у одного»: Монте-Карло, ±${(se * 100).toFixed(1)} п.п.` : ''} · ${Math.max(1, Math.round(ms))} мс`;
+  return `${cols}<p class="lbl">Готовые руки</p><ul class="${list}">${made.map(row).join('')}</ul>${drawBlock}<p class="acc">${foot}</p>`;
+}
+
+insightBodyEl.addEventListener('click', (event) => {
+  const cell = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-card]');
+  if (!cell) return;
+  const c = Number(cell.dataset.card);
+  gridPick = gridPick === c ? null : c;
+  haptic.select();
+  const cached = insightCache.get(insightKey);
+  if (cached) renderInsight(cached);
+});
+
+insightEl.addEventListener('click', (event) => {
+  if ((event.target as HTMLElement).closest('[data-close]')) closeInsight();
+});
+
+resultEl.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-insight]');
+  if (!button || swiped) return;
+  haptic.tap();
+  openInsight(button.dataset.insight as Insight);
+});
 
 /* ---------- picker ---------- */
 
@@ -811,7 +985,13 @@ historyListEl.addEventListener('click', (event) => {
   recalc();
 });
 
-if (tgAtLeast('6.1')) tg!.BackButton?.onClick(() => (picking ? closePicker() : closeHistory()));
+if (tgAtLeast('6.1')) tg!.BackButton?.onClick(() => (insightKind ? closeInsight() : picking ? closePicker() : closeHistory()));
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+  });
+}
 
 renderSound();
 render();
