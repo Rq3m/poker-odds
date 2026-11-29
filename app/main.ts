@@ -1,4 +1,4 @@
-import { card, cardLabel, rankLabel, rankOf, suitOf, type Card } from '../src/engine/cards.ts';
+import { card, rankLabel as engineRankLabel, rankOf, suitOf, type Card } from '../src/engine/cards.ts';
 import { pct, type Analysis } from '../src/engine/analyze.ts';
 import type { EquityResult } from '../src/engine/equity.ts';
 import { findOuts, type OutsResult } from '../src/engine/outs.ts';
@@ -16,6 +16,12 @@ interface Target {
 }
 
 const SUIT_CLASS = ['c', 'd', 'h', 's'];
+const SUIT_GLYPH_PLAIN = ['♣', '♦', '♥', '♠'];
+
+/** At the table an ace reads as «А»; the engine's text notation keeps «Т». */
+const ACE = 12;
+const rankLabel = (rank: number): string => (rank === ACE ? 'А' : engineRankLabel(rank));
+const cardLabel = (c: Card): string => rankLabel(rankOf(c)) + SUIT_GLYPH_PLAIN[suitOf(c)]!;
 const SUIT_GLYPH = ['♣︎', '♦︎', '♥︎', '♠︎'];
 const SUIT_NAME = ['трефы', 'бубны', 'червы', 'пики'];
 const PICKER_SUITS = [2, 1, 0, 3];
