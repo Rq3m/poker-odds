@@ -7,13 +7,34 @@ import { findOuts, type OutsResult } from '../src/engine/outs.ts';
 import { MAX_OPPONENTS, type Query } from '../src/engine/parser.ts';
 import { DEFAULT_STYLE, styleLabel, type Style } from '../src/engine/ranges.ts';
 import { FEATURE_LABELS, FLUSH_DRAW, GUTSHOT, OPEN_ENDED, type VillainHands } from '../src/engine/villain.ts';
-import { movesLabel, parseHistory, shortWord, upsert, verdictOf, type Entry, type Tone } from './history.ts';
+import { movesLabel, shortWord, upsert, verdictOf, type Entry, type Tone } from './history.ts';
+import {
+  EVENING_GAP,
+  STORE_KEY,
+  allinsWord,
+  chipsWon,
+  countHand,
+  eveningStats,
+  findHand,
+  handsWord,
+  lastActivity,
+  loadStore,
+  luckLine,
+  newEvening,
+  setMark,
+  type Evening,
+  type Mark,
+  type Move,
+  type Outcome,
+} from './stats.ts';
+import { mountTrainer } from './trainer-view.ts';
 import type { Request, Response, Versus } from './worker.ts';
 
 type Mode = 'random' | 'versus';
 type Zone = 'hero' | 'villain' | 'board' | 'dead';
 type Job = { kind: 'random'; query: Query } | { kind: 'versus'; spot: Versus };
 type Insight = 'next' | 'villain';
+type Pane = 'evening' | 'history' | 'trainer';
 type Main = Extract<Response, { kind: 'random' | 'versus' | 'error' }>;
 interface Target {
   zone: Zone;
@@ -38,7 +59,6 @@ const MOVE_WORD: Record<Action, string> = { check: 'чек', bet: 'ставка'
 const STYLE_KEY = 'poker-odds:style';
 const OPPONENTS_KEY = 'poker-odds:opponents';
 const SOUND_KEY = 'poker-odds:sound';
-const HISTORY_KEY = 'poker-odds:history';
 
 const read = (key: string): string | null => {
   try {
@@ -89,7 +109,8 @@ let picking = false;
 let pickRank: number | null = null;
 let dealt: Target | null = null;
 let handId = newId();
-let history = parseHistory(read(HISTORY_KEY));
+const store = loadStore(read);
+const save = () => write(STORE_KEY, JSON.stringify(store));
 let soundOn = read(SOUND_KEY) === '1';
 let shown = { value: null as number | null, tone: '', strong: false };
 
@@ -121,6 +142,14 @@ const insightTitleEl = $('insight-title');
 const insightNoteEl = $('insight-note');
 const insightBodyEl = $('insight-body');
 const movesEl = $('moves');
+const panesEl = $('panes');
+const eveningEl = $('pane-evening');
+const allinEl = $('allin');
+const allinNoteEl = $('allin-note');
+const allinPotEl = $<HTMLInputElement>('allin-pot');
+const allinOutcomeEl = $('allin-outcome');
+const allinShareEl = $('allin-share');
+const allinLineEl = $('allin-line');
 const streetsEl = $('streets');
 const moveEl = $('move');
 
@@ -427,6 +456,7 @@ function randomView(a: Analysis, ms: number): string {
     ${a.ranges.note ? `<p class="rnote">${a.ranges.note}</p>` : ''}
     ${outsView(a.outs)}
     ${actionsView(a.query)}
+    ${markView()}
     <div class="confetti" aria-hidden="true">${CONFETTI}</div>`;
 }
 
@@ -438,7 +468,8 @@ function versusView(e: EquityResult, ms: number): string {
       <div class="rival"><small>соперник</small><div class="eq"><span>${fmt(1 - e.equity)}</span><span class="u">%</span></div></div>
     </div>
     <div class="meter" aria-hidden="true"><i style="width:${fmt(e.equity)}%"></i></div>
-    <div class="plate nb"><b>${e.equity >= 0.5 ? 'Впереди' : 'Позади'}</b><span>выигрыш ${pct(e.win)}${e.tie >= 0.001 ? ` · делёж ${pct(e.tie)}` : ''}<br>${accuracy(e, ms)}</span></div>`;
+    <div class="plate nb"><b>${e.equity >= 0.5 ? 'Впереди' : 'Позади'}</b><span>выигрыш ${pct(e.win)}${e.tie >= 0.001 ? ` · делёж ${pct(e.tie)}` : ''}<br>${accuracy(e, ms)}</span></div>
+    ${markView()}`;
 }
 
 let countToken = 0;
@@ -509,9 +540,10 @@ function remember(): void {
     equity = last.equity.equity;
     word = equity >= 0.5 ? 'Впереди' : 'Позади';
   }
-  history = upsert(history, {
+  const at = Date.now();
+  store.history = upsert(store.history, {
     id: handId,
-    at: Date.now(),
+    at,
     mode: state.mode,
     hero: cards(state.hero),
     villain: versus() ? cards(state.villain) : [],
@@ -526,13 +558,15 @@ function remember(): void {
     tone,
     word,
   });
-  write(HISTORY_KEY, JSON.stringify(history));
-  if (!historyEl.hidden) renderHistory();
+  store.evenings = countHand(store.evenings, { id: handId, at, tone });
+  save();
+  if (!historyEl.hidden && pane !== 'trainer') renderPane();
 }
 
 const time = (at: number) => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
 function renderHistory(): void {
+  const history = store.history;
   if (!history.length) {
     historyListEl.innerHTML = '<li class="empty">Пока пусто. Раздачи появятся здесь, как только посчитается первая.</li>';
     return;
@@ -542,11 +576,12 @@ function renderHistory(): void {
       const who = e.mode === 'versus' ? 'рука против руки' : `×${e.opponents} ${styleLabel(e.style, e.opponents)}`;
       const money = e.mode === 'random' && e.pot && e.bet ? `${e.pot} / ${e.bet}` : STREET_BY_COUNT[e.board.length] || 'флоп';
       const moves = e.mode === 'random' && e.actions ? movesLabel(e.actions) : '';
+      const mark = findHand(store.evenings, e.id)?.mark;
       const now = e.id === handId;
       const groups = [e.hero, e.villain, e.board].filter((g) => g.length).map((g) => chips(g));
       return `<li><button type="button" class="${now ? 'now' : ''}" data-id="${e.id}">
         <span class="chips">${groups.join('<i class="sep"></i>')}</span>
-        <p class="hm">${now ? 'сейчас' : time(e.at)} · ${who} · ${money}${moves ? ` · ${moves}` : ''}</p>
+        <p class="hm">${now ? 'сейчас' : time(e.at)} · ${who} · ${money}${moves ? ` · ${moves}` : ''}${mark ? ` · <b>${MOVE_WORD_LOW[mark.move]}</b>` : ''}</p>
         <span class="he"><b>${fmt(e.equity)}%</b><span class="vd ${e.tone}">${e.word}</span></span>
       </button></li>`;
     })
@@ -570,11 +605,293 @@ function restore(entry: Entry): void {
   shown = { value: shown.value, tone: '', strong: true };
 }
 
+/* ---------- my decision, evening ---------- */
+
+const MOVE_WORD_UP: Record<Move, string> = { fold: 'Фолд', call: 'Колл', allin: 'Ва-банк' };
+const MOVE_WORD_LOW: Record<Move, string> = { fold: 'фолд', call: 'колл', allin: 'ва-банк' };
+const OUTCOME_WORD: Record<Outcome, string> = { win: 'выиграл', lose: 'проиграл', split: 'делёж' };
+const SHARE_GLYPH: Record<number, string> = { 2: '½', 3: '⅓', 4: '¼' };
+const shareGlyph = (share = 1 / 2) => SHARE_GLYPH[Math.round(1 / share)] ?? `${Math.round(share * 100)}%`;
+const chipsN = (x: number) => String(Math.round(x));
+const signed = (x: number) => (Math.round(x) === 0 ? '±0' : `${x > 0 ? '+' : '−'}${Math.abs(Math.round(x))}`);
+
+let pane: Pane = 'history';
+/** Evening shown on the «Вечер» pane; null is the current one. */
+let viewEvening: string | null = null;
+/** Hand whose all-in sheet is open. */
+let allinFor: string | null = null;
+
+function allinSummary(m: Mark): string {
+  if (m.outcome === undefined) return m.pot === undefined ? 'банк и итог?' : `банк ${chipsN(m.pot)} · итог?`;
+  const word = m.outcome === 'split' ? `делёж ${shareGlyph(m.share)}` : OUTCOME_WORD[m.outcome];
+  return m.pot === undefined ? `${word} · банк?` : `${word} ${chipsN(m.pot)}`;
+}
+
+function markView(): string {
+  const m = findHand(store.evenings, handId)?.mark;
+  const caption =
+    m?.move === 'allin'
+      ? `<button type="button" class="mcap edit" data-allin-edit>${allinSummary(m)}</button>`
+      : '<span class="mcap">моё решение</span>';
+  const buttons = (['fold', 'call', 'allin'] as Move[])
+    .map((mv) => `<button type="button" class="${mv}${m?.move === mv ? ' on' : ''}" data-mark="${mv}" aria-pressed="${m?.move === mv}">${MOVE_WORD_UP[mv]}</button>`)
+    .join('');
+  return `<div class="mark">${caption}<div class="mk" role="group" aria-label="Моё решение">${buttons}</div></div>`;
+}
+
+function refreshMark(): void {
+  const row = resultEl.querySelector('.mark');
+  if (row) row.outerHTML = markView();
+}
+
+/** The verdict and equity on the screen right now, kept with a mark. */
+function onScreen(): { tone: Tone; equity: number } | null {
+  if (!last || last.kind === 'error') return null;
+  return last.kind === 'random'
+    ? { tone: verdictOf(last.analysis).tone, equity: last.analysis.equity.equity }
+    : { tone: 'nb', equity: last.equity.equity };
+}
+
+function markHand(move: Move): void {
+  const seen = onScreen();
+  const hand = findHand(store.evenings, handId);
+  if (!seen || !hand) return;
+  const old = hand.mark;
+  if (old?.move === move) {
+    if (move === 'allin') return openAllin(handId);
+    store.evenings = setMark(store.evenings, handId, null);
+    haptic.select();
+  } else {
+    const mark: Mark = { move, at: Date.now(), ...seen };
+    if (move === 'allin') {
+      const pot = versus() ? null : amount(potEl);
+      if (pot !== null) mark.pot = pot + (amount(betEl) ?? 0);
+      mark.hero = cards(state.hero);
+      mark.board = cards(state.board);
+    }
+    store.evenings = setMark(store.evenings, handId, mark);
+    if (move === 'allin') haptic.tap('medium');
+    else haptic.select();
+  }
+  save();
+  refreshMark();
+  if (move === 'allin' && old?.move !== 'allin') openAllin(handId);
+}
+
+function openAllin(id: string): void {
+  const m = findHand(store.evenings, id)?.mark;
+  if (m?.move !== 'allin') return;
+  allinFor = id;
+  allinPotEl.value = m.pot === undefined ? '' : String(m.pot);
+  allinEl.hidden = false;
+  renderAllin();
+  syncBackButton();
+}
+
+function closeAllin(): void {
+  if (!allinFor) return;
+  allinFor = null;
+  allinEl.hidden = true;
+  allinPotEl.blur();
+  syncBackButton();
+}
+
+function renderAllin(): void {
+  const m = allinFor ? findHand(store.evenings, allinFor)?.mark : undefined;
+  if (!m) return;
+  allinNoteEl.textContent = `эквити ${pct(m.equity)} в момент отметки`;
+  for (const b of allinOutcomeEl.querySelectorAll<HTMLButtonElement>('button')) {
+    const on = b.dataset.outcome === m.outcome;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+  allinShareEl.hidden = m.outcome !== 'split';
+  for (const b of allinShareEl.querySelectorAll<HTMLButtonElement>('button')) {
+    const on = Number(b.dataset.share) === Math.round(1 / (m.share ?? 1 / 2));
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+  const won = chipsWon(m);
+  allinLineEl.innerHTML =
+    won === null
+      ? `${m.pot === undefined ? 'Впиши банк и итог' : 'Отметь итог'}, и раздача попадёт в «Везение»`
+      : `пришло <b>${chipsN(won)}</b>, по эквити <b>${chipsN(m.equity * m.pot!)}</b> → <b class="${won - m.equity * m.pot! >= 0 ? 'up' : 'down'}">${signed(won - m.equity * m.pot!)}</b>`;
+}
+
+function updateAllin(change: (m: Mark) => Mark): void {
+  const m = allinFor ? findHand(store.evenings, allinFor)?.mark : undefined;
+  if (!m) return;
+  store.evenings = setMark(store.evenings, allinFor!, change(m));
+  save();
+  renderAllin();
+  refreshMark();
+  if (!historyEl.hidden) renderPane();
+}
+
+const without = <K extends keyof Mark>(m: Mark, key: K): Mark => {
+  const copy = { ...m };
+  delete copy[key];
+  return copy;
+};
+
+allinPotEl.addEventListener('input', () => {
+  const pot = amount(allinPotEl);
+  updateAllin((m) => (pot === null ? without(m, 'pot') : { ...m, pot }));
+});
+
+allinOutcomeEl.addEventListener('click', (event) => {
+  const b = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-outcome]');
+  if (!b) return;
+  const outcome = b.dataset.outcome as Outcome;
+  haptic.select();
+  updateAllin((m) => (m.outcome === outcome ? without(without(m, 'outcome'), 'share') : { ...without(m, 'share'), outcome }));
+});
+
+allinShareEl.addEventListener('click', (event) => {
+  const b = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-share]');
+  if (!b) return;
+  haptic.select();
+  updateAllin((m) => ({ ...m, share: 1 / Number(b.dataset.share) }));
+});
+
+$('allin-clear').addEventListener('click', () => {
+  if (!allinFor) return;
+  store.evenings = setMark(store.evenings, allinFor, null);
+  save();
+  haptic.tap();
+  closeAllin();
+  refreshMark();
+  if (!historyEl.hidden) renderPane();
+});
+
+allinEl.addEventListener('click', (event) => {
+  if ((event.target as HTMLElement).closest('[data-close]')) closeAllin();
+});
+
+const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+function dayWord(at: number, now: number): string {
+  const day = new Date(at);
+  const today = new Date(now);
+  if (sameDay(day, today)) return 'сегодня';
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (sameDay(day, yesterday)) return 'вчера';
+  return day.toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+
+function eveningTitle(e: Evening, now: number): string {
+  const end = lastActivity(e);
+  const live = e === store.evenings[0] && now - end < EVENING_GAP;
+  return upper(`${dayWord(e.start, now)}, ${live ? `с ${time(e.start)}` : `${time(e.start)}–${time(end)}`}`);
+}
+
+function luckView(luck: ReturnType<typeof eveningStats>['luck']): string {
+  const missing = luck.allins - luck.counted;
+  const skip = missing ? `<br>${allinsWord(missing)} без банка или итога не в счёте` : '';
+  if (!luck.counted) {
+    return `<div class="tile wide luck"><small>Везение</small><b>—</b><span>${luck.allins ? 'нет ва-банков с банком и итогом' : 'ва-банков не было'}</span><p>Отметь «Ва-банк» на карточке раздачи и впиши банк и итог${skip}</p></div>`;
+  }
+  const n = Math.round(luck.diff);
+  const [head, ...rest] = luckLine(luck.diff).split(' ');
+  const big = n === 0 ? '±0' : head;
+  const words = n === 0 ? 'ровно по ожиданию' : rest.join(' ');
+  return `<div class="tile wide luck ${n > 0 ? 'go' : n < 0 ? 'no' : ''}">
+    <small>Везение</small><b>${big}</b><span>${words}</span>
+    <p>${upper(allinsWord(luck.counted))}: пришло ${chipsN(luck.won)}, по эквити ожидалось ${chipsN(luck.expected)} (эквити × банк)${skip}</p>
+  </div>`;
+}
+
+function allinRow(id: string, m: Mark): string {
+  const won = chipsWon(m);
+  const groups = [m.hero ?? [], m.board ?? []].filter((g) => g.length).map((g) => chips(g));
+  const diff = won === null ? '' : `<b class="${won - m.equity * m.pot! >= 0 ? 'up' : 'down'}">${signed(won - m.equity * m.pot!)}</b>`;
+  return `<li><button type="button" data-allin-id="${id}">
+    <span class="chips">${groups.join('<i class="sep"></i>')}</span>
+    <p class="hm">${time(m.at)} · эквити ${pct(m.equity)} · ${allinSummary(m)}</p>
+    <span class="he">${diff || '<span class="vd nb">итог?</span>'}</span>
+  </button></li>`;
+}
+
+function renderEvening(): void {
+  const now = Date.now();
+  const current = store.evenings[0];
+  const e = (viewEvening && store.evenings.find((x) => x.id === viewEvening)) || current;
+  if (!e) {
+    eveningEl.innerHTML = `<div class="eh"><div><b>Вечер</b><span>ещё ни одной раздачи</span></div><button class="pill" type="button" disabled>Новый вечер</button></div>
+      <p class="hl-empty">Вечер начнётся сам с первой раздачи. Если между раздачами пройдёт 6 часов, начнётся новый.</p>`;
+    return;
+  }
+  const s = eveningStats(e);
+  const isCurrent = e === current;
+  const action = isCurrent
+    ? `<button class="pill" type="button" data-new-evening ${e.hands.length ? '' : 'disabled'}>Новый вечер</button>`
+    : '<button class="pill" type="button" data-evening="">К текущему</button>';
+  const follow = s.followable
+    ? `<b>${s.followed}<i> из ${s.followable}</i></b><span class="bar"><i style="width:${((s.followed / s.followable) * 100).toFixed(0)}%"></i></span>`
+    : '<b>—</b>';
+  const allins = e.hands.filter((h) => h.mark?.move === 'allin');
+  const others = store.evenings.filter((x) => x !== e && x.hands.length);
+  eveningEl.innerHTML = `
+    <div class="eh"><div><b>${eveningTitle(e, now)}</b><span>${isCurrent ? (now - lastActivity(e) < EVENING_GAP ? 'идёт сейчас' : `последняя раздача в ${time(lastActivity(e))}`) : 'прошлый вечер'}</span></div>${action}</div>
+    <div class="tiles">
+      <div class="tile"><small>Раздачи</small><b>${s.hands}</b><span>отмечено ${s.marked}</span></div>
+      <div class="tile"><small>Решения</small><p class="pair"><b>${s.calls + s.allins}</b><span>колл и ва-банк</span><b>${s.folds}</b><span>фолд</span></p></div>
+      <div class="tile wide follow"><small>По подсказке</small>${follow}<span>колл на «Колл», фолд на «Фолд»; другие подсказки не в счёте</span></div>
+      ${luckView(s.luck)}
+    </div>
+    ${allins.length ? `<p class="lbl">Ва-банки · нажми, чтобы вписать итог</p><ul class="hl">${allins.map((h) => allinRow(h.id, h.mark!)).join('')}</ul>` : ''}
+    ${others.length ? `<p class="lbl">${isCurrent ? 'Прошлые вечера' : 'Другие вечера'}</p><ul class="el">${others
+      .map((x) => {
+        const st = eveningStats(x);
+        const luck = st.luck.counted ? `<em class="${Math.round(st.luck.diff) > 0 ? 'up' : Math.round(st.luck.diff) < 0 ? 'down' : ''}">${signed(st.luck.diff)}</em>` : '';
+        return `<li><button type="button" data-evening="${x.id}"><b>${eveningTitle(x, now)}</b><span>${handsWord(st.hands)}</span>${luck}</button></li>`;
+      })
+      .join('')}</ul>` : ''}
+    <p class="foot">Новый вечер начнётся сам после 6 часов без раздач.<br>Последние 30 вечеров хранятся только на этом телефоне.</p>`;
+}
+
+eveningEl.addEventListener('click', (event) => {
+  const el = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+  if (!el || el.disabled) return;
+  if (el.hasAttribute('data-new-evening')) {
+    store.evenings = newEvening(store.evenings, Date.now());
+    save();
+    viewEvening = null;
+    haptic.tap('medium');
+    renderEvening();
+  } else if (el.dataset.evening !== undefined) {
+    viewEvening = el.dataset.evening || null;
+    haptic.select();
+    renderEvening();
+    historyEl.scrollTop = 0;
+  } else if (el.dataset.allinId) {
+    haptic.select();
+    openAllin(el.dataset.allinId);
+  }
+});
+
+panesEl.addEventListener('click', (event) => {
+  const tab = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-pane]');
+  if (!tab || tab.dataset.pane === pane) return;
+  haptic.select();
+  viewEvening = null;
+  showPane(tab.dataset.pane as Pane);
+});
+
+const face = (c: Card | null, caption: string): string =>
+  c === null
+    ? `<span class="k e" data-l="${caption}"></span>`
+    : `<span class="k ${SUIT_CLASS[suitOf(c)]}" data-r="${rankLabel(rankOf(c))}" role="img" aria-label="${cardLabel(c)}"></span>`;
+
+const trainer = mountTrainer({ root: $('pane-trainer'), card: face, chip, haptic, read, write });
+
 /* ---------- overlays ---------- */
 
 function syncBackButton(): void {
   if (!tgAtLeast('6.1')) return;
-  if (picking || insightKind || !historyEl.hidden) tg!.BackButton?.show();
+  if (picking || insightKind || allinFor || !historyEl.hidden) tg!.BackButton?.show();
   else tg!.BackButton?.hide();
 }
 
@@ -603,15 +920,35 @@ function closePicker(): void {
 
 function openHistory(): void {
   if (picking) closePicker();
-  renderHistory();
   historyEl.hidden = false;
-  historyEl.scrollTop = 0;
+  showPane(pane);
   syncBackButton();
 }
 
 function closeHistory(): void {
   historyEl.hidden = true;
+  trainer.hide();
+  viewEvening = null;
   syncBackButton();
+}
+
+function showPane(next: Pane): void {
+  pane = next;
+  for (const tab of panesEl.querySelectorAll<HTMLButtonElement>('button')) {
+    tab.setAttribute('aria-selected', String(tab.dataset.pane === pane));
+  }
+  for (const p of ['evening', 'history', 'trainer'] as Pane[]) $(`pane-${p}`).hidden = p !== pane;
+  historyEl.scrollTop = 0;
+  if (pane === 'trainer') trainer.show();
+  else {
+    trainer.hide();
+    renderPane();
+  }
+}
+
+function renderPane(): void {
+  if (pane === 'evening') renderEvening();
+  else if (pane === 'history') renderHistory();
 }
 
 /* ---------- next card, villain hands ---------- */
@@ -776,8 +1113,13 @@ insightEl.addEventListener('click', (event) => {
 });
 
 resultEl.addEventListener('click', (event) => {
-  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-insight]');
-  if (!button || swiped) return;
+  if (swiped) return;
+  const target = event.target as HTMLElement;
+  const move = target.closest<HTMLButtonElement>('button[data-mark]');
+  if (move) return markHand(move.dataset.mark as Move);
+  if (target.closest('[data-allin-edit]')) return openAllin(handId);
+  const button = target.closest<HTMLButtonElement>('button[data-insight]');
+  if (!button) return;
   haptic.tap();
   openInsight(button.dataset.insight as Insight);
 });
@@ -1049,15 +1391,15 @@ $('open-history').addEventListener('click', () => {
 });
 $('close-history').addEventListener('click', closeHistory);
 $('clear-history').addEventListener('click', () => {
-  history = [];
-  write(HISTORY_KEY, '[]');
+  store.history = [];
+  save();
   haptic.tap();
   renderHistory();
 });
 
 historyListEl.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-id]');
-  const entry = button && history.find((e) => e.id === button.dataset.id);
+  const entry = button && store.history.find((e) => e.id === button.dataset.id);
   if (!entry) return;
   haptic.tap();
   restore(entry);
@@ -1066,7 +1408,9 @@ historyListEl.addEventListener('click', (event) => {
   recalc();
 });
 
-if (tgAtLeast('6.1')) tg!.BackButton?.onClick(() => (insightKind ? closeInsight() : picking ? closePicker() : closeHistory()));
+if (tgAtLeast('6.1')) {
+  tg!.BackButton?.onClick(() => (allinFor ? closeAllin() : insightKind ? closeInsight() : picking ? closePicker() : closeHistory()));
+}
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   addEventListener('load', () => {

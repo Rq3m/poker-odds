@@ -79,10 +79,10 @@ export function upsert(list: readonly Entry[], entry: Entry): Entry[] {
   return [entry, ...list.filter((e) => e.id !== entry.id)].slice(0, HISTORY_LIMIT);
 }
 
-const isCards = (x: unknown, max: number): x is Card[] =>
+export const isCards = (x: unknown, max: number): x is Card[] =>
   Array.isArray(x) && x.length <= max && x.every((c) => Number.isInteger(c) && c >= 0 && c < DECK_SIZE);
 
-function isEntry(x: unknown): x is Entry {
+export function isEntry(x: unknown): x is Entry {
   if (typeof x !== 'object' || x === null) return false;
   const e = x as Record<string, unknown>;
   return (

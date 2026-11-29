@@ -2,6 +2,7 @@ import {
   RangeExhaustedError,
   analyze,
   equityVsHands,
+  makeQuestion,
   nextCardEquities,
   rangesFor,
   villainHands,
@@ -10,6 +11,7 @@ import {
   type EquityResult,
   type NextCardResult,
   type Query,
+  type TrainerQuestion,
   type VillainHands,
 } from '../src/engine/index.ts';
 
@@ -24,13 +26,15 @@ export type Request =
   | { id: number; kind: 'random'; query: Query }
   | { id: number; kind: 'versus'; spot: Versus }
   | { id: number; kind: 'next'; query: Query }
-  | { id: number; kind: 'villain'; query: Query };
+  | { id: number; kind: 'villain'; query: Query }
+  | { id: number; kind: 'train'; seed: number };
 
 export type Response =
   | { id: number; kind: 'random'; analysis: Analysis; ms: number }
   | { id: number; kind: 'versus'; equity: EquityResult; ms: number }
   | { id: number; kind: 'next'; grid: NextCardResult; ms: number }
   | { id: number; kind: 'villain'; villain: VillainHands; ms: number }
+  | { id: number; kind: 'train'; question: TrainerQuestion; ms: number }
   | { id: number; kind: 'error'; message: string; ms: number };
 
 const spotOf = (q: Query) => {
@@ -51,6 +55,8 @@ function answer(request: Request): Response {
       return { id, kind: 'next', grid: nextCardEquities(spotOf(request.query)), ms: 0 };
     case 'villain':
       return { id, kind: 'villain', villain: villainHands(spotOf(request.query)), ms: 0 };
+    case 'train':
+      return { id, kind: 'train', question: makeQuestion(request.seed), ms: 0 };
   }
 }
 

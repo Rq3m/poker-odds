@@ -26,7 +26,7 @@
           <button role="tab" data-mode="random" aria-selected="true">Против случайных</button>
           <button role="tab" data-mode="versus" aria-selected="false">Рука против руки</button>
         </nav>
-        <button class="ib" id="open-history" type="button" aria-label="История раздач"><svg><use href="#i-hist" /></svg></button>
+        <button class="ib" id="open-history" type="button" aria-label="Вечер, история и тренажёр"><svg><use href="#i-hist" /></svg></button>
         <button class="ib" id="sound" type="button" aria-pressed="false" aria-label="Звук"><svg><use href="#i-mute" /></svg></button>
       </header>
 
@@ -119,15 +119,58 @@
       </section>
     </div>
 
-    <section class="history" id="history" hidden aria-labelledby="history-title">
+    <div class="layer" id="allin" hidden>
+      <div class="scrim" data-close></div>
+      <section class="sheet allin" role="dialog" aria-modal="true" aria-labelledby="allin-title">
+        <i class="grab"></i>
+        <div class="shh">
+          <div>
+            <b id="allin-title">Ва-банк</b>
+            <span id="allin-note"></span>
+          </div>
+          <button class="ib sm" type="button" data-close aria-label="Закрыть"><svg><use href="#i-x" /></svg></button>
+        </div>
+        <label class="fld">
+          <span>Банк</span>
+          <input id="allin-pot" inputmode="decimal" autocomplete="off" placeholder="фишек на кону" />
+        </label>
+        <div class="seg txt" id="allin-outcome" role="group" aria-label="Чем кончилось">
+          <button type="button" data-outcome="win">Выиграл</button>
+          <button type="button" data-outcome="lose">Проиграл</button>
+          <button type="button" data-outcome="split">Делёж</button>
+        </div>
+        <div class="seg txt" id="allin-share" role="group" aria-label="Моя доля банка" hidden>
+          <button type="button" data-share="2" aria-label="половина">½</button>
+          <button type="button" data-share="3" aria-label="треть">⅓</button>
+          <button type="button" data-share="4" aria-label="четверть">¼</button>
+        </div>
+        <p class="aline" id="allin-line"></p>
+        <div class="arow">
+          <button class="link" type="button" id="allin-clear">Снять отметку</button>
+          <button class="cta" type="button" data-close>Готово</button>
+        </div>
+      </section>
+    </div>
+
+    <section class="history" id="history" hidden aria-label="Вечер, история и тренажёр">
       <div class="hbar">
         <button class="ib" type="button" id="close-history" aria-label="Назад"><svg><use href="#i-back" /></svg></button>
-        <h2 id="history-title">История</h2>
-        <button class="link" type="button" id="clear-history">Очистить</button>
+        <nav class="tabs" id="panes" role="tablist">
+          <button role="tab" type="button" data-pane="evening" aria-selected="false">Вечер</button>
+          <button role="tab" type="button" data-pane="history" aria-selected="true">История</button>
+          <button role="tab" type="button" data-pane="trainer" aria-selected="false">Тренажёр</button>
+        </nav>
       </div>
-      <p class="note">Нажми на раздачу, и она вернётся на стол</p>
-      <ul class="hl" id="history-list"></ul>
-      <p class="foot">20 последних раздач, только на этом телефоне</p>
+      <div class="pane" id="pane-evening" hidden></div>
+      <div class="pane" id="pane-history">
+        <div class="prow">
+          <p class="note">Нажми на раздачу, и она вернётся на стол</p>
+          <button class="link" type="button" id="clear-history">Очистить</button>
+        </div>
+        <ul class="hl" id="history-list"></ul>
+        <p class="foot">20 последних раздач, только на этом телефоне</p>
+      </div>
+      <div class="pane" id="pane-trainer" hidden></div>
     </section>
 
     <script type="module" src="./main.ts"></script>
