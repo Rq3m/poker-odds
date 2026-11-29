@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hint, potOdds, type Analysis } from '../src/engine/analyze.ts';
-import { HISTORY_LIMIT, parseHistory, shortWord, upsert, verdictOf, type Entry } from '../app/history.ts';
+import { HISTORY_LIMIT, movesLabel, parseHistory, shortWord, upsert, verdictOf, type Entry } from '../app/history.ts';
 
 function analysis(equity: number, opponents: number, pot?: number, bet?: number): Analysis {
   const odds = pot !== undefined && bet !== undefined ? potOdds(pot, bet, equity) : null;
@@ -79,5 +79,24 @@ describe('history', () => {
     const good = entry('ok');
     const raw = JSON.stringify([good, { ...good, id: 'bad-card', hero: [52, 1] }, { ...good, id: 'bad-opp', opponents: 9 }, 5]);
     expect(parseHistory(raw)).toEqual([good]);
+  });
+});
+
+describe('history: villain actions', () => {
+  it('stores actions per hand; old entries without them still load', () => {
+    const withMoves: Entry = { ...entry('m'), board: [44, 22, 0, 31], actions: { flop: 'bet', turn: 'check' } };
+    const old = entry('o');
+    expect(parseHistory(JSON.stringify([withMoves, old]))).toEqual([withMoves, old]);
+  });
+
+  it('drops rows with malformed actions', () => {
+    const bad = [{ flop: 'shove' }, { preflop: 'bet' }, ['bet'], 'bet', { flop: 'toString' }, null];
+    for (const actions of bad) expect(parseHistory(JSON.stringify([{ ...entry('x'), actions }]))).toEqual([]);
+  });
+
+  it('labels the actions in street order', () => {
+    expect(movesLabel({ river: 'raise', flop: 'bet' })).toBe('ставка → рейз');
+    expect(movesLabel({ flop: 'check', turn: 'bet', river: 'raise' })).toBe('чек → ставка → рейз');
+    expect(movesLabel({})).toBe('');
   });
 });
