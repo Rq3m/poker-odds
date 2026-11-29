@@ -2,6 +2,7 @@ import { card, rankLabel, rankOf, suitOf, type Card } from '../src/engine/cards.
 import { pct, type Analysis } from '../src/engine/analyze.ts';
 import type { EquityResult } from '../src/engine/equity.ts';
 import { MAX_OPPONENTS, type Query } from '../src/engine/parser.ts';
+import { DEFAULT_STYLE, styleLabel, type Style } from '../src/engine/ranges.ts';
 import type { Request, Response, Versus } from './worker.ts';
 
 type Mode = 'random' | 'versus';
@@ -16,6 +17,17 @@ const SUITS = ['♣', '♦', '♥', '♠'];
 const SUIT_ROWS = [3, 2, 1, 0];
 const STREET_NAMES = ['флоп', 'флоп', 'флоп', 'тёрн', 'ривер'];
 
+const STYLE_KEY = 'poker-odds:style';
+
+const savedStyle = (): Style => {
+  try {
+    const value = localStorage.getItem(STYLE_KEY);
+    return value === 'tight' || value === 'normal' || value === 'loose' ? value : DEFAULT_STYLE;
+  } catch {
+    return DEFAULT_STYLE;
+  }
+};
+
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -29,6 +41,7 @@ const state = {
   dead: [] as Card[],
   target: { zone: 'hero', index: 0 } as Target,
   opponents: 1,
+  style: savedStyle(),
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -41,6 +54,7 @@ const deadEl = $('dead');
 const deckEl = $('deck');
 const resultEl = $('result');
 const opponentsEl = $('opponents');
+const styleEl = $('style');
 const potEl = $<HTMLInputElement>('pot');
 const betEl = $<HTMLInputElement>('bet');
 
@@ -106,7 +120,13 @@ function job(): Job {
   const dead = [...state.dead];
   if (versus()) return { kind: 'versus', spot: { hero: cards(state.hero), villain: cards(state.villain), board, dead } };
 
-  const query: Query = { hero: [state.hero[0]!, state.hero[1]!], board, dead, opponents: state.opponents };
+  const query: Query = {
+    hero: [state.hero[0]!, state.hero[1]!],
+    board,
+    dead,
+    opponents: state.opponents,
+    style: state.style,
+  };
   const pot = amount(potEl);
   const bet = amount(betEl);
   if (pot !== null && bet !== null && bet > 0) {
@@ -171,6 +191,9 @@ function renderControls(): void {
     const n = i + 1;
     return `<button class="${n === state.opponents ? 'on' : ''}" data-n="${n}">${n}</button>`;
   }).join('');
+  for (const button of styleEl.querySelectorAll<HTMLButtonElement>('button')) {
+    button.classList.toggle('on', button.dataset.style === state.style);
+  }
 }
 
 function render(): void {
@@ -186,6 +209,10 @@ function renderResult(message?: string): void {
     return;
   }
   if (!last) return;
+  if (last.kind === 'error') {
+    resultEl.innerHTML = `<p class="placeholder">${last.message}</p>`;
+    return;
+  }
   resultEl.innerHTML = last.kind === 'random' ? randomView(last.analysis, last.ms) : versusView(last.equity, last.ms);
 }
 
@@ -218,7 +245,7 @@ function randomView(a: Analysis, ms: number): string {
     <div class="headline">
       <div class="equity"><span class="num">${(value * 100).toFixed(1)}</span><span class="unit">%</span></div>
       <div class="meta">
-        <span>эквити против ${state.opponents}</span>
+        <span>эквити против ${a.query.opponents} (${styleLabel(a.query.style, a.query.opponents)})</span>
         ${equity.tie >= 0.01 ? `<span>делёж ${pct(equity.tie, 0)}</span>` : ''}
       </div>
     </div>
@@ -310,6 +337,18 @@ opponentsEl.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-n]');
   if (!button) return;
   state.opponents = Number(button.dataset.n);
+  tg?.HapticFeedback?.selectionChanged();
+  renderControls();
+  recalc();
+});
+
+styleEl.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-style]');
+  if (!button) return;
+  state.style = button.dataset.style as Style;
+  try {
+    localStorage.setItem(STYLE_KEY, state.style);
+  } catch {}
   tg?.HapticFeedback?.selectionChanged();
   renderControls();
   recalc();

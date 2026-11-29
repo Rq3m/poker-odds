@@ -1,10 +1,13 @@
 import { CLUBS, DIAMONDS, HEARTS, SPADES, card, cardLabel, cardsLabel, type Card } from './cards.ts';
+import { disjointCombos, liveCombos } from './hands.ts';
+import { DEFAULT_STYLE, styleLabel, styleRange, type Style } from './ranges.ts';
 
 export interface Query {
   hero: [Card, Card];
   board: Card[];
   dead: Card[];
   opponents: number;
+  style: Style;
   pot?: number;
   bet?: number;
 }
@@ -44,6 +47,13 @@ const OPPONENT_WORDS = new Set(['еще', 'против', 'vs', 'x', 'х', '×']
 const POT_WORDS = new Set(['банк', 'банке', 'пот', 'pot']);
 const BET_WORDS = new Set(['ставка', 'ставку', 'колл', 'bet', 'call']);
 const DEAD_WORDS = new Set(['нет', 'вышли', 'вышла', 'вышел', 'мертвые', 'мертвая', 'мертвый', 'dead']);
+const STYLE_WORDS: [RegExp, Style][] = [
+  [/^(тайт|tight)/, 'tight'],
+  [/^(обычн|normal)/, 'normal'],
+  [/^(луз|loose)/, 'loose'],
+  [/^(любы[ех]|любой|any)$/, 'any'],
+];
+const styleOf = (word: string): Style | undefined => STYLE_WORDS.find(([re]) => re.test(word))?.[1];
 const PLAYERS_WORD = /^(игрок|соперник|оппонент|противник|opponent|player|villain)/;
 const NUMBER = /^\d+(?:\.\d+)?$/;
 
@@ -102,6 +112,7 @@ function parse(input: string): Query {
   let street: Street | null = null;
   let streetCards = 0;
   let opponents: number | null = null;
+  let style: { value: Style; word: string } | null = null;
   let pot: number | undefined;
   let bet: number | undefined;
   const scripts = new Set<Script>();
@@ -142,10 +153,19 @@ function parse(input: string): Query {
     const next = tokens[i + 1];
     const streetWord = STREETS[word];
     const compact = /^(?:x|х|×|vs)(\d+)$/.exec(word);
-    const playersCount = NUMBER.test(token) && next !== undefined && PLAYERS_WORD.test(keyword(next));
+    const playersAt = (k: number): boolean => tokens[k] !== undefined && PLAYERS_WORD.test(keyword(tokens[k]!));
+    const playersCount = NUMBER.test(token) && (playersAt(i + 1) || (styleOf(keyword(next ?? '')) !== undefined && playersAt(i + 2)));
     const isDeadWord = DEAD_WORDS.has(word);
-    if (streetWord || compact || playersCount || isDeadWord || [OPPONENT_WORDS, POT_WORDS, BET_WORDS].some((w) => w.has(word))) {
+    const styleWord = styleOf(word);
+    if (streetWord || compact || playersCount || isDeadWord || styleWord || [OPPONENT_WORDS, POT_WORDS, BET_WORDS].some((w) => w.has(word))) {
       closeDead();
+    }
+
+    if (styleWord) {
+      if (style && style.value !== styleWord) fail(`Стиль соперников указан дважды: «${style.word}» и «${token}». Оставь один`);
+      style = { value: styleWord, word: token };
+      if (playersAt(i + 1)) i++;
+      continue;
     }
 
     if (isDeadWord) {
@@ -186,7 +206,7 @@ function parse(input: string): Query {
     }
     if (playersCount) {
       setOpponents(token, next);
-      i++;
+      if (playersAt(i + 1)) i++;
       continue;
     }
     if (POT_WORDS.has(word)) {
@@ -277,7 +297,15 @@ function parse(input: string): Query {
     fail(`Слишком много вышедших карт: на ${players} соперников и стол колоды не хватит`);
   }
 
-  const query: Query = { hero: [hero[0]!, hero[1]!], board, dead, opponents: players };
+  const chosen = style?.value ?? DEFAULT_STYLE;
+  if (chosen !== 'any' && !disjointCombos(liveCombos(styleRange(chosen).combos, [...seen]), players)) {
+    fail(
+      `${players === 1 ? 'Сопернику' : `На ${players} соперников`} не хватает рук из диапазона «${styleLabel(chosen, players)}»: ` +
+        'нужные карты уже у тебя, на столе или вышли. Попробуй «любые»',
+    );
+  }
+
+  const query: Query = { hero: [hero[0]!, hero[1]!], board, dead, opponents: players, style: chosen };
   if (pot !== undefined && bet !== undefined) {
     query.pot = pot;
     query.bet = bet;
