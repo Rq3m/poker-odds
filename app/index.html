@@ -6,64 +6,106 @@
     <meta name="color-scheme" content="light dark" />
     <title>Шансы</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Unbounded:wght@700;800&display=swap" />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <main class="app">
-      <nav class="tabs" id="tabs" role="tablist">
-        <button role="tab" data-mode="random" aria-selected="true">Против случайных</button>
-        <button role="tab" data-mode="versus" aria-selected="false">Рука против руки</button>
-      </nav>
+    <svg width="0" height="0" class="defs" aria-hidden="true">
+      <symbol id="i-hist" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5" /><path d="M4.5 4.5v4h4" /><path d="M12 8v4.4l3 1.9" /></symbol>
+      <symbol id="i-mute" viewBox="0 0 24 24"><path class="fill" d="M3.5 9.5h3.6L12 5.8v12.4l-4.9-3.7H3.5z" /><path d="M15.8 9.6l4.8 4.8M20.6 9.6l-4.8 4.8" /></symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24"><path class="fill" d="M3.5 9.5h3.6L12 5.8v12.4l-4.9-3.7H3.5z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a7.8 7.8 0 0 1 0 11" /></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5" /></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></symbol>
+    </svg>
 
-      <section class="result" id="result" aria-live="polite"></section>
+    <main class="app" data-mode="random">
+      <header class="bar">
+        <nav class="tabs" id="tabs" role="tablist">
+          <button role="tab" data-mode="random" aria-selected="true">Против случайных</button>
+          <button role="tab" data-mode="versus" aria-selected="false">Рука против руки</button>
+        </nav>
+        <button class="ib" id="open-history" type="button" aria-label="История раздач"><svg><use href="#i-hist" /></svg></button>
+        <button class="ib" id="sound" type="button" aria-pressed="false" aria-label="Звук"><svg><use href="#i-mute" /></svg></button>
+      </header>
 
-      <section class="table">
-        <div class="row">
-          <span class="label">Рука</span>
-          <div class="slots" id="hero"></div>
+      <section class="res" id="result" aria-live="polite"></section>
+
+      <section class="table" id="table">
+        <div class="grp">
+          <p class="lbl" id="board-label">Стол</p>
+          <div class="cards" id="board"></div>
         </div>
-        <div class="row versus-only">
-          <span class="label">Соперник</span>
-          <div class="slots" id="villain"></div>
-        </div>
-        <div class="row">
-          <span class="label">Стол</span>
-          <div class="slots board" id="board"></div>
-        </div>
-        <div class="row">
-          <span class="label">Вышли</span>
-          <div class="slots dead" id="dead"></div>
+        <div class="row2">
+          <div class="grp">
+            <p class="lbl">Рука</p>
+            <div class="cards" id="hero"></div>
+          </div>
+          <div class="grp versus-only">
+            <p class="lbl">Соперник</p>
+            <div class="cards" id="villain"></div>
+          </div>
+          <div class="grp end">
+            <p class="lbl">Вышли</p>
+            <div class="cards" id="dead"></div>
+          </div>
         </div>
       </section>
 
-      <section class="deck" id="deck" aria-label="Колода"></section>
-
-      <section class="controls">
-        <div class="field random-only">
-          <span class="label">Соперники</span>
-          <div class="segments" id="opponents"></div>
+      <section class="controls random-only">
+        <div>
+          <p class="lbl">Соперники</p>
+          <div class="seg" id="opponents"></div>
         </div>
-        <div class="field random-only">
-          <span class="label">Как играют</span>
-          <div class="segments styles" id="style">
-            <button data-style="tight">Тайт</button>
-            <button data-style="normal">Обычный</button>
-            <button data-style="loose">Луз</button>
-          </div>
+        <div class="seg txt" id="style">
+          <button data-style="tight">Тайт</button>
+          <button data-style="normal">Обычный</button>
+          <button data-style="loose">Луз</button>
         </div>
-        <div class="money random-only">
-          <label class="field">
-            <span class="label">Банк</span>
-            <input id="pot" inputmode="decimal" autocomplete="off" placeholder="со ставкой соперника" />
+        <div class="money">
+          <label class="fld">
+            <span>Банк</span>
+            <input id="pot" inputmode="decimal" autocomplete="off" placeholder="с его ставкой" />
           </label>
-          <label class="field">
-            <span class="label">Колл</span>
+          <label class="fld">
+            <span>Колл</span>
             <input id="bet" inputmode="decimal" autocomplete="off" placeholder="0" />
           </label>
         </div>
-        <button class="reset" id="reset" type="button">Новая раздача</button>
       </section>
+
+      <button class="swipe" id="reset" type="button">Новая раздача · или смахни стол влево</button>
     </main>
+
+    <div class="layer" id="picker" hidden>
+      <div class="scrim" data-close></div>
+      <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+        <i class="grab"></i>
+        <div class="shh">
+          <div>
+            <b id="picker-title">Карта</b>
+            <span id="picker-note"></span>
+          </div>
+          <button class="ib sm" type="button" data-close aria-label="Закрыть"><svg><use href="#i-x" /></svg></button>
+        </div>
+        <div class="dead-list" id="dead-list"></div>
+        <div class="ranks" id="ranks"></div>
+        <div class="suits" id="suits"></div>
+      </section>
+    </div>
+
+    <section class="history" id="history" hidden aria-labelledby="history-title">
+      <div class="hbar">
+        <button class="ib" type="button" id="close-history" aria-label="Назад"><svg><use href="#i-back" /></svg></button>
+        <h2 id="history-title">История</h2>
+        <button class="link" type="button" id="clear-history">Очистить</button>
+      </div>
+      <p class="note">Нажми на раздачу, и она вернётся на стол</p>
+      <ul class="hl" id="history-list"></ul>
+      <p class="foot">20 последних раздач, только на этом телефоне</p>
+    </section>
+
     <script type="module" src="./main.ts"></script>
   </body>
 </html>
