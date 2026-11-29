@@ -2,10 +2,15 @@ import {
   RangeExhaustedError,
   analyze,
   equityVsHands,
+  nextCardEquities,
+  styleRange,
+  villainHands,
   type Analysis,
   type Card,
   type EquityResult,
+  type NextCardResult,
   type Query,
+  type VillainHands,
 } from '../src/engine/index.ts';
 
 export interface Versus {
@@ -15,27 +20,51 @@ export interface Versus {
   dead: Card[];
 }
 
-export type Request = { id: number; kind: 'random'; query: Query } | { id: number; kind: 'versus'; spot: Versus };
+export type Request =
+  | { id: number; kind: 'random'; query: Query }
+  | { id: number; kind: 'versus'; spot: Versus }
+  | { id: number; kind: 'next'; query: Query }
+  | { id: number; kind: 'villain'; query: Query };
 
 export type Response =
   | { id: number; kind: 'random'; analysis: Analysis; ms: number }
   | { id: number; kind: 'versus'; equity: EquityResult; ms: number }
+  | { id: number; kind: 'next'; grid: NextCardResult; ms: number }
+  | { id: number; kind: 'villain'; villain: VillainHands; ms: number }
   | { id: number; kind: 'error'; message: string; ms: number };
+
+const spotOf = (q: Query) => ({
+  hero: q.hero,
+  board: q.board,
+  opponents: q.opponents,
+  opponentRange: q.style === 'any' ? undefined : styleRange(q.style).combos,
+  dead: q.dead,
+});
+
+function answer(request: Request): Response {
+  const { id } = request;
+  switch (request.kind) {
+    case 'random':
+      return { id, kind: 'random', analysis: analyze(request.query), ms: 0 };
+    case 'versus': {
+      const { hero, villain, board, dead } = request.spot;
+      return { id, kind: 'versus', equity: equityVsHands(hero, [villain], board, {}, dead), ms: 0 };
+    }
+    case 'next':
+      return { id, kind: 'next', grid: nextCardEquities(spotOf(request.query)), ms: 0 };
+    case 'villain':
+      return { id, kind: 'villain', villain: villainHands(spotOf(request.query)), ms: 0 };
+  }
+}
 
 self.onmessage = (event: MessageEvent<Request>) => {
   const started = performance.now();
-  const request = event.data;
   let response: Response;
-  if (request.kind === 'random') {
-    try {
-      response = { id: request.id, kind: 'random', analysis: analyze(request.query), ms: 0 };
-    } catch (e) {
-      if (!(e instanceof RangeExhaustedError)) throw e;
-      response = { id: request.id, kind: 'error', message: e.message, ms: 0 };
-    }
-  } else {
-    const { hero, villain, board, dead } = request.spot;
-    response = { id: request.id, kind: 'versus', equity: equityVsHands(hero, [villain], board, {}, dead), ms: 0 };
+  try {
+    response = answer(event.data);
+  } catch (e) {
+    if (!(e instanceof RangeExhaustedError)) throw e;
+    response = { id: event.data.id, kind: 'error', message: e.message, ms: 0 };
   }
   response.ms = performance.now() - started;
   self.postMessage(response);

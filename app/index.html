@@ -95,6 +95,21 @@
       </section>
     </div>
 
+    <div class="layer" id="insight" hidden>
+      <div class="scrim" data-close></div>
+      <section class="sheet info" role="dialog" aria-modal="true" aria-labelledby="insight-title">
+        <i class="grab"></i>
+        <div class="shh">
+          <div>
+            <b id="insight-title"></b>
+            <span id="insight-note"></span>
+          </div>
+          <button class="ib sm" type="button" data-close aria-label="Закрыть"><svg><use href="#i-x" /></svg></button>
+        </div>
+        <div class="ibody" id="insight-body" aria-live="polite"></div>
+      </section>
+    </div>
+
     <section class="history" id="history" hidden aria-labelledby="history-title">
       <div class="hbar">
         <button class="ib" type="button" id="close-history" aria-label="Назад"><svg><use href="#i-back" /></svg></button>

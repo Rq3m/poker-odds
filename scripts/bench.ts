@@ -1,4 +1,4 @@
-import { analyze, parseInput } from '../src/engine/index.ts';
+import { analyze, nextCardEquities, parseInput, styleRange, villainHands } from '../src/engine/index.ts';
 
 const spots = [
   ['preflop', 'Тт Кч'],
@@ -36,3 +36,69 @@ for (const style of styles) {
   }
 }
 console.log(`worst ${worst.toFixed(1)} ms`);
+
+const boardSpots = [
+  ['flop, flush draw', 'Тч Дч флоп Кч 7ч 2т'],
+  ['flop, top pair', 'Тп Кб флоп Кч 8т 3п'],
+  ['flop, wet', '9п 8п флоп 7ч 6т 2п'],
+  ['turn, flush draw', 'Тч Дч флоп Кч 7ч 2т терн 9п'],
+  ['turn, two pair', 'Кп 8б флоп Кч 8т 3п терн 5ч'],
+];
+const nextCard = (input: string) => {
+  const parsed = parseInput(input);
+  if (!parsed.ok) throw new Error(parsed.error);
+  const q = parsed.query;
+  const started = performance.now();
+  const r = nextCardEquities({
+    hero: q.hero,
+    board: q.board,
+    opponents: q.opponents,
+    opponentRange: q.style === 'any' ? undefined : styleRange(q.style).combos,
+    dead: q.dead,
+  });
+  return { ms: performance.now() - started, r };
+};
+
+let worstGrid = 0;
+let worstError = 0;
+console.log('\nnext-card grid');
+console.log('style    spot               opp  first ms  median ms  max ms  deals   max SE pp');
+for (const style of styles) {
+  for (const [name, base] of boardSpots) {
+    for (const opponents of [1, 2, 4, 8]) {
+      const input = `${base} против ${opponents} ${style}`;
+      const first = nextCard(input);
+      const samples = Array.from({ length: 5 }, () => nextCard(input).ms).sort((a, b) => a - b);
+      worstGrid = Math.max(worstGrid, first.ms, samples[4]!);
+      worstError = Math.max(worstError, first.r.maxStdError);
+      console.log(
+        `${style.padEnd(8)} ${name!.padEnd(18)} ${String(opponents).padStart(3)} ${first.ms.toFixed(1).padStart(9)} ` +
+          `${samples[2]!.toFixed(1).padStart(10)} ${samples[4]!.toFixed(1).padStart(7)} ${String(first.r.deals || 'exact').padStart(6)} ` +
+          `${(first.r.maxStdError * 100).toFixed(2).padStart(10)}`,
+      );
+    }
+  }
+}
+console.log(`worst grid ${worstGrid.toFixed(1)} ms, worst SE ${(worstError * 100).toFixed(2)} pp`);
+
+let worstVillain = 0;
+console.log('\nvillain hands, flop «Тч Дч | Кч 7ч 2т»');
+for (const style of styles) {
+  for (const opponents of [1, 2, 4, 8]) {
+    const parsed = parseInput(`${boardSpots[0]![1]} против ${opponents} ${style}`);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const q = parsed.query;
+    const started = performance.now();
+    const v = villainHands({
+      hero: q.hero,
+      board: q.board,
+      opponents,
+      opponentRange: q.style === 'any' ? undefined : styleRange(q.style).combos,
+    });
+    const ms = performance.now() - started;
+    worstVillain = Math.max(worstVillain, ms);
+    const se = v.atLeastOne ? Math.max(...v.atLeastOne.stdError) * 100 : 0;
+    console.log(`${style.padEnd(8)} ${String(opponents).padStart(3)} ${ms.toFixed(1).padStart(7)} ms  max SE ${se.toFixed(2)} pp`);
+  }
+}
+console.log(`worst villain ${worstVillain.toFixed(1)} ms`);

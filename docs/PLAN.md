@@ -22,7 +22,7 @@ Only Sergey uses it. No real money features, no poker-site integration, no scree
    - outs highlighted in the deck; history of recent hands;
    - colored verdict plate: green «Колл», yellow «На грани», red «Фолд»;
    - bright, playful look; classic red/black cards; noticeable animations that never delay input; equity as the big number; sound off by default with a toggle.
-5. Offline and board analysis: works without network after first load (service worker); next-card grid with hero equity after each possible turn/river card; villain hand distribution (set, two pair, flush draw…) given style and board.
+5. Done: offline and board analysis: works without network after first load (service worker); next-card grid with hero equity after each possible turn/river card; villain hand distribution (made hands, flush draw, straight draws) given style and board.
 6. Villain actions after the flop: check / bet / raise per street narrows the villain's range; equity recomputed. Tested like the engine.
 7. Session stats and trainer: hands, calls, all-in luck (won vs expected by equity, chips entered by Sergey); trainer mode «guess equity / call-fold» with the exact answer.
 8. Later: text input in bot chat (the bot is @TERN_TUAPSE_BOT, backend belongs to the Tern project), server deployment.
