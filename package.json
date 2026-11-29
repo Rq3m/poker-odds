@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.engine.json && tsc --noEmit -p tsconfig.app.json",
     "calc": "tsx src/cli.ts",
-    "bench": "tsx scripts/bench.ts"
+    "bench": "tsx scripts/bench.ts",
+    "rank-hands": "tsx scripts/rank-hands.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -269,3 +269,62 @@ describe('errors', () => {
     expect(error('Тт Кч Zp')).toMatch(/символ «Z»/);
   });
 });
+
+describe('opponent style', () => {
+  it('defaults to normal', () => {
+    expect(ok('Тт Кч').style).toBe('normal');
+    expect(ok('Тт Кч флоп Дп Вб 2т против 3').style).toBe('normal');
+  });
+
+  it.each([
+    ['тайт', 'tight'],
+    ['тайтовые', 'tight'],
+    ['тайтовых', 'tight'],
+    ['ТАЙТ', 'tight'],
+    ['tight', 'tight'],
+    ['обычный', 'normal'],
+    ['обычные', 'normal'],
+    ['обычных', 'normal'],
+    ['normal', 'normal'],
+    ['луз', 'loose'],
+    ['лузовые', 'loose'],
+    ['лузовых', 'loose'],
+    ['Loose', 'loose'],
+    ['любые', 'any'],
+    ['любых', 'any'],
+    ['любой', 'any'],
+    ['any', 'any'],
+  ])('«%s» → %s', (word, style) => {
+    expect(ok(`Тт Кч против 2 ${word}`).style).toBe(style);
+  });
+
+  it('works anywhere in the text', () => {
+    expect(ok('тайт Тт Кч флоп Дп Вб 2т').style).toBe('tight');
+    expect(view(ok('Тт Кч луз флоп Дп Вб 2т против 3'))).toEqual({ hero: 'Т♣ К♥', board: 'Д♠ В♦ 2♣', opponents: 3 });
+    expect(view(ok('Тт Кч флоп Дп любые Вб 2т'))).toEqual({ hero: 'Т♣ К♥', board: 'Д♠ В♦ 2♣', opponents: 1 });
+    expect(ok('Тт Кч против 2 лузовых соперников банк 100 ставка 20')).toMatchObject({ style: 'loose', opponents: 2, pot: 100 });
+    expect(ok('Тт Кч 3 тайтовых игрока')).toMatchObject({ style: 'tight', opponents: 3 });
+    expect(ok('Тт Кч 2 игрока тайт')).toMatchObject({ style: 'tight', opponents: 2 });
+  });
+
+  it('ends a dead-card clause', () => {
+    const q = ok('Тт Кч нет Кп тайт флоп Дп Вб 2т');
+    expect(q.style).toBe('tight');
+    expect(cardsLabel(q.dead)).toBe('К♠');
+  });
+
+  it('the same style twice is fine, two different ones are an error', () => {
+    expect(ok('Тт Кч тайт против 2 тайтовые').style).toBe('tight');
+    expect(error('Тт Кч тайт луз')).toBe('Стиль соперников указан дважды: «тайт» и «луз». Оставь один');
+    expect(error('Тт Кч обычные против 3 any')).toMatch(/Стиль соперников указан дважды: «обычные» и «any»/);
+  });
+
+  it('a range with no hands left is an error, «любые» still works', () => {
+    const fives = '9т 9б 9ч 9п 8т 8б 8ч 8п 7т 7б 7ч 7п 6т 6б 6ч 6п 5т 5б 5ч 5п';
+    expect(error(`Тч Кч флоп Дп Вб 10т нет ${fives} против 8 тайт`)).toBe(
+      'На 8 соперников не хватает рук из диапазона «тайтовые»: нужные карты уже у тебя, на столе или вышли. Попробуй «любые»',
+    );
+    expect(ok(`Тч Кч флоп Дп Вб 10т нет ${fives} против 7 тайт`).opponents).toBe(7);
+    expect(ok(`Тч Кч флоп Дп Вб 10т нет ${fives} против 8 любые`).style).toBe('any');
+  });
+});

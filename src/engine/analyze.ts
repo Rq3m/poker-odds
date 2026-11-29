@@ -2,6 +2,7 @@ import { cardsLabel } from './cards.ts';
 import { calculateEquity, type EquityOptions, type EquityResult } from './equity.ts';
 import { findOuts, type Chances, type OutsResult } from './outs.ts';
 import type { Query } from './parser.ts';
+import { styleLabel, styleRange } from './ranges.ts';
 
 export interface PotOdds {
   pot: number;
@@ -29,7 +30,13 @@ export function potOdds(pot: number, bet: number, equity: number): PotOdds {
 
 export function analyze(query: Query, options?: EquityOptions): Analysis {
   const equity = calculateEquity(
-    { hero: query.hero, board: query.board, randomOpponents: query.opponents, dead: query.dead },
+    {
+      hero: query.hero,
+      board: query.board,
+      randomOpponents: query.opponents,
+      opponentRange: query.style === 'any' ? undefined : styleRange(query.style).combos,
+      dead: query.dead,
+    },
     options,
   );
   const outs = findOuts(query.hero, query.board, query.dead);
@@ -61,7 +68,8 @@ const pp = (x: number): string => `${(x * 100).toFixed(1)} п.п.`;
 export function formatResult(a: Analysis): string {
   const { query, equity, outs, potOdds: odds } = a;
   const head = query.board.length ? `${cardsLabel(query.hero)} | ${cardsLabel(query.board)}` : cardsLabel(query.hero);
-  const lines = [`${head} · против ${query.opponents}` + (query.dead.length ? ` · без ${cardsLabel(query.dead)}` : '')];
+  const versus = `против ${query.opponents} (${styleLabel(query.style, query.opponents)})`;
+  const lines = [`${head} · ${versus}` + (query.dead.length ? ` · без ${cardsLabel(query.dead)}` : '')];
 
   lines.push(`Эквити ${pct(equity.equity)}` + (equity.tie >= 0.01 ? ` · делёж ${pct(equity.tie, 0)}` : ''));
 
