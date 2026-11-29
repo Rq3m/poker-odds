@@ -1,3 +1,4 @@
+import { STREETS, type Actions } from '../src/engine/actions.ts';
 import { BORDERLINE, pct, type Analysis } from '../src/engine/analyze.ts';
 import { DECK_SIZE, type Card } from '../src/engine/cards.ts';
 import { MAX_OPPONENTS } from '../src/engine/parser.ts';
@@ -52,10 +53,24 @@ export interface Entry {
   style: Style;
   pot: string;
   bet: string;
+  /** Villain actions by street; absent in entries saved before slice 6. */
+  actions?: Actions;
   equity: number;
   tone: Tone;
   word: string;
 }
+
+const MOVES = { check: 'чек', bet: 'ставка', raise: 'рейз' } as const;
+
+/** «ставка → чек»: the marked actions in street order. */
+export const movesLabel = (actions: Actions): string =>
+  STREETS.flatMap((st) => (actions[st] ? [MOVES[actions[st]]] : [])).join(' → ');
+
+const isActions = (x: unknown): x is Actions =>
+  typeof x === 'object' &&
+  x !== null &&
+  !Array.isArray(x) &&
+  Object.entries(x).every(([k, v]) => (STREETS as readonly string[]).includes(k) && typeof v === 'string' && Object.hasOwn(MOVES, v));
 
 export const HISTORY_LIMIT = 20;
 
@@ -85,6 +100,7 @@ function isEntry(x: unknown): x is Entry {
     (e.style === 'tight' || e.style === 'normal' || e.style === 'loose' || e.style === 'any') &&
     typeof e.pot === 'string' &&
     typeof e.bet === 'string' &&
+    (e.actions === undefined || isActions(e.actions)) &&
     typeof e.equity === 'number' &&
     (e.tone === 'go' || e.tone === 'edge' || e.tone === 'no' || e.tone === 'nb') &&
     typeof e.word === 'string'

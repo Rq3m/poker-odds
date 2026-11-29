@@ -46,6 +46,15 @@
             <p class="lbl">Соперник</p>
             <div class="cards" id="villain"></div>
           </div>
+          <div class="grp moves random-only" id="moves" hidden>
+            <p class="lbl">Действия</p>
+            <div class="streets" id="streets" role="tablist" aria-label="Улица"></div>
+            <div class="seg txt" id="move" role="group" aria-label="Что сделали соперники">
+              <button type="button" data-move="check">Чек</button>
+              <button type="button" data-move="bet">Ставка</button>
+              <button type="button" data-move="raise">Рейз</button>
+            </div>
+          </div>
           <div class="grp end">
             <p class="lbl">Вышли</p>
             <div class="cards" id="dead"></div>

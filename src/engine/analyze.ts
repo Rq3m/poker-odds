@@ -1,5 +1,6 @@
+import { STREET_CARDS, STREETS, actionLabel, actionRanges, type Combo, type Street } from './actions.ts';
 import { cardsLabel } from './cards.ts';
-import { calculateEquity, type EquityOptions, type EquityResult } from './equity.ts';
+import { calculateEquity, type EquityOptions, type EquityResult, type Live } from './equity.ts';
 import { findOuts, type Chances, type OutsResult } from './outs.ts';
 import type { Query } from './parser.ts';
 import { styleLabel, styleRange } from './ranges.ts';
@@ -12,8 +13,45 @@ export interface PotOdds {
   profitable: boolean;
 }
 
+/** Opponent ranges of a query once the villains' actions are applied. */
+export interface Ranges {
+  /** One per opponent (the aggressor first), or none: every opponent from `opponentRange`. */
+  opponentRanges?: Combo[][];
+  opponentRange?: Live;
+  /** Streets whose bet or raise narrowed the ranges. */
+  applied: Street[];
+  /** Live combos of the aggressor and of each caller; null without narrowing. */
+  aggressor: number | null;
+  caller: number | null;
+  /** Why some actions were left out, in Russian. */
+  note: string | null;
+}
+
+export function rangesFor(query: Query): Ranges {
+  const base = query.style === 'any' ? undefined : styleRange(query.style).combos;
+  const plain: Ranges = { opponentRange: base, applied: [], aggressor: null, caller: null, note: null };
+  if (query.board.length < 3 || !query.actions) return plain;
+  const r = actionRanges(
+    base ?? styleRange('any').combos,
+    query.board,
+    query.actions,
+    query.style,
+    query.opponents,
+    [...query.hero, ...query.board, ...query.dead],
+  );
+  if (!r.applied.length) return { ...plain, note: r.note };
+  return {
+    opponentRanges: r.ranges,
+    applied: r.applied,
+    aggressor: r.ranges[0]!.length,
+    caller: query.opponents > 1 ? r.ranges[1]!.length : null,
+    note: r.note,
+  };
+}
+
 export interface Analysis {
   query: Query;
+  ranges: Ranges;
   equity: EquityResult;
   outs: OutsResult | null;
   potOdds: PotOdds | null;
@@ -29,12 +67,14 @@ export function potOdds(pot: number, bet: number, equity: number): PotOdds {
 }
 
 export function analyze(query: Query, options?: EquityOptions): Analysis {
+  const ranges = rangesFor(query);
   const equity = calculateEquity(
     {
       hero: query.hero,
       board: query.board,
       randomOpponents: query.opponents,
-      opponentRange: query.style === 'any' ? undefined : styleRange(query.style).combos,
+      opponentRange: ranges.opponentRange,
+      opponentRanges: ranges.opponentRanges,
       dead: query.dead,
     },
     options,
@@ -42,7 +82,7 @@ export function analyze(query: Query, options?: EquityOptions): Analysis {
   const outs = findOuts(query.hero, query.board, query.dead);
   const odds =
     query.pot !== undefined && query.bet !== undefined ? potOdds(query.pot, query.bet, equity.equity) : null;
-  return { query, equity, outs, potOdds: odds, hint: hint(equity.equity, query.opponents, odds) };
+  return { query, ranges, equity, outs, potOdds: odds, hint: hint(equity.equity, query.opponents, odds) };
 }
 
 const TABLE_OF = ['', '', 'двоих', 'троих', 'четверых', 'пятерых', 'шестерых', 'семерых', 'восьмерых', 'девятерых'];
@@ -62,6 +102,13 @@ export function hint(equity: number, opponents: number, odds: PotOdds | null): s
   return `${bucket}: средняя доля на ${TABLE_OF[opponents + 1]} — ${pct(fair, 0)}`;
 }
 
+const plural = (n: number, one: string, few: string, many: string): string => {
+  const t = n % 100;
+  const u = n % 10;
+  return t >= 11 && t <= 14 ? many : u === 1 ? one : u >= 2 && u <= 4 ? few : many;
+};
+export const hands = (n: number): string => `${n} ${plural(n, 'рука', 'руки', 'рук')}`;
+
 export const pct = (x: number, digits = 1): string => `${(x * 100).toFixed(digits)}%`;
 const pp = (x: number): string => `${(x * 100).toFixed(1)} п.п.`;
 
@@ -70,6 +117,17 @@ export function formatResult(a: Analysis): string {
   const head = query.board.length ? `${cardsLabel(query.hero)} | ${cardsLabel(query.board)}` : cardsLabel(query.hero);
   const versus = `против ${query.opponents} (${styleLabel(query.style, query.opponents)})`;
   const lines = [`${head} · ${versus}` + (query.dead.length ? ` · без ${cardsLabel(query.dead)}` : '')];
+
+  const said = STREETS.filter((st) => query.actions?.[st] && query.board.length >= STREET_CARDS[st]);
+  if (said.length) {
+    const r = a.ranges;
+    const sizes =
+      r.aggressor === null
+        ? ''
+        : ` → у агрессора ${hands(r.aggressor)}` + (r.caller === null ? '' : `, у остальных по ${hands(r.caller)}`);
+    lines.push(`Действия: ${said.map((st) => actionLabel(st, query.actions![st]!)).join(', ')}${sizes}`);
+    if (r.note) lines.push(r.note);
+  }
 
   lines.push(`Эквити ${pct(equity.equity)}` + (equity.tie >= 0.01 ? ` · делёж ${pct(equity.tie, 0)}` : ''));
 

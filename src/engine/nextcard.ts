@@ -1,7 +1,6 @@
 import { DECK_SIZE, type Card } from './cards.ts';
-import { RangeDealer, RangeExhaustedError } from './equity.ts';
+import { RangeDealer, RangeExhaustedError, dealable, liveRanges, rangesOf, type Live } from './equity.ts';
 import { CARD_HI, CARD_LO, rankPacked } from './evaluator.ts';
-import { disjointCombos, liveCombos } from './hands.ts';
 import { Sfc32 } from './random.ts';
 
 export interface NextCardSpot {
@@ -10,7 +9,9 @@ export interface NextCardSpot {
   board: readonly Card[];
   opponents: number;
   /** Combos the opponents are dealt from; any two cards when absent. */
-  opponentRange?: readonly (readonly Card[])[];
+  opponentRange?: Live;
+  /** One range per opponent; overrides `opponentRange`. */
+  opponentRanges?: readonly Live[];
   dead?: readonly Card[];
 }
 
@@ -85,13 +86,15 @@ export function nextCardEquities(spot: NextCardSpot, options: NextCardOptions = 
   const need = 5 - board.length;
   if (unseen.length < need + 2 * opponents) throw new Error('not enough cards left in the deck');
 
-  let live: [Card, Card][];
-  if (spot.opponentRange) {
-    live = liveCombos(spot.opponentRange, [...hero, ...board, ...dead]);
-    if (!disjointCombos(live, opponents)) throw new RangeExhaustedError(opponents);
+  const ranges = rangesOf(spot, opponents);
+  let live: [Card, Card][][];
+  if (ranges) {
+    live = liveRanges(ranges, [...hero, ...board, ...dead]);
+    if (!dealable(live)) throw new RangeExhaustedError(opponents);
   } else {
-    live = [];
-    for (let i = 0; i < unseen.length; i++) for (let j = i + 1; j < unseen.length; j++) live.push([unseen[i]!, unseen[j]!]);
+    const any: [Card, Card][] = [];
+    for (let i = 0; i < unseen.length; i++) for (let j = i + 1; j < unseen.length; j++) any.push([unseen[i]!, unseen[j]!]);
+    live = Array.from({ length: opponents }, () => any);
   }
 
   let boardLo = 0;
@@ -109,13 +112,14 @@ export function nextCardEquities(spot: NextCardSpot, options: NextCardOptions = 
     heroLo: CARD_LO[hero[0]!]! | CARD_LO[hero[1]!]!,
     heroHi: CARD_HI[hero[0]!]! | CARD_HI[hero[1]!]!,
   };
-  const result = opponents === 1 ? exact(setup) : simulate(setup, opponents, options, !spot.opponentRange);
+  const result = opponents === 1 ? exact(setup) : simulate(setup, opponents, options, !ranges);
   return { street: need === 2 ? 'turn' : 'river', ...result };
 }
 
 interface Setup {
   unseen: Card[];
-  live: [Card, Card][];
+  /** Live combos per opponent. */
+  live: [Card, Card][][];
   need: number;
   boardLo: number;
   boardHi: number;
@@ -126,7 +130,8 @@ interface Setup {
 type Body = Omit<NextCardResult, 'street'>;
 
 function exact(s: Setup): Body {
-  const { unseen, live, need, boardLo, boardHi, heroLo, heroHi } = s;
+  const { unseen, need, boardLo, boardHi, heroLo, heroHi } = s;
+  const live = s.live[0]!;
   const sum = new Float64Array(DECK_SIZE);
   const count = new Float64Array(DECK_SIZE);
   const holding = new Float64Array(DECK_SIZE);
@@ -184,7 +189,7 @@ function simulate(s: Setup, opponents: number, options: NextCardOptions, anyTwo:
   const target = options.targetError ?? NEXT_CARD_TARGET_ERROR;
   const minDeals = options.minDeals ?? MIN_DEALS;
   const rng = new Sfc32(options.seed ?? NEXT_CARD_SEED);
-  const dealer = new RangeDealer(live, opponents);
+  const dealer = new RangeDealer(live);
   const held = dealer.held;
   const cardsHeld = 2 * opponents;
 

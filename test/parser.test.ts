@@ -328,3 +328,72 @@ describe('opponent style', () => {
     expect(ok(`Тч Кч флоп Дп Вб 10т нет ${fives} против 8 любые`).style).toBe('any');
   });
 });
+
+describe('villain actions', () => {
+  const FLOP = 'Тт Кч флоп Дп Вб 2т';
+  const TURN = `${FLOP} терн 5ч`;
+  const RIVER = `${TURN} ривер 9п`;
+
+  it.each([
+    [`${FLOP} бет`, { flop: 'bet' }],
+    [`${FLOP} флоп: бет`, { flop: 'bet' }],
+    [`Тт Кч флоп: бет Дп Вб 2т`, { flop: 'bet' }],
+    [`${FLOP} флоп — рейз`, { flop: 'raise' }],
+    [`${TURN} тёрн рейз`, { turn: 'raise' }],
+    [`${TURN} терн: чек`, { turn: 'check' }],
+    [`${FLOP} соперник поставил на флопе`, { flop: 'bet' }],
+    [`${FLOP} поставил на флопе`, { flop: 'bet' }],
+    [`${TURN} на флопе чек на тёрне рейз`, { flop: 'check', turn: 'raise' }],
+    [`${TURN} на тёрне соперник рейзнул`, { turn: 'raise' }],
+    [`${FLOP} чек`, { flop: 'check' }],
+    [`${FLOP} все чекнули терн 5ч бет`, { flop: 'check', turn: 'bet' }],
+    [`${FLOP} чек-чек терн 5ч соперник бетнул ривер 9п рейз`, { flop: 'check', turn: 'bet', river: 'raise' }],
+    [`${RIVER} флоп бет терн бет ривер чек`, { flop: 'bet', turn: 'bet', river: 'check' }],
+    [`Тт Кч Дп Вб 2т бет 5ч рейз`, { flop: 'bet', turn: 'raise' }],
+    [`${FLOP} ререйз`, { flop: 'raise' }],
+    [`${FLOP} БЕТ`, { flop: 'bet' }],
+    ['Ah Kc flop Qs Jd 2c check turn 5h bet river 9s raise', { flop: 'check', turn: 'bet', river: 'raise' }],
+    ['Ah Kc flop Qs Jd 2c bet', { flop: 'bet' }],
+    [`${FLOP} бет бет`, { flop: 'bet' }],
+  ])('%s', (input, actions) => {
+    expect(ok(input).actions).toEqual(actions);
+  });
+
+  it('keeps cards, opponents, style, dead cards and money around the actions', () => {
+    const q = ok(`${TURN} флоп бет против 3 тайт нет Кп терн рейз банк 120 ставка 40`);
+    expect(view(q)).toEqual({ hero: 'Т♣ К♥', board: 'Д♠ В♦ 2♣ 5♥', opponents: 3, pot: 120, bet: 40, dead: 'К♠' });
+    expect(q.style).toBe('tight');
+    expect(q.actions).toEqual({ flop: 'bet', turn: 'raise' });
+    expect(cardsLabel(ok(`${FLOP} нет Кп 7ч бет`).dead)).toBe('К♠ 7♥');
+  });
+
+  it('«ставка», «колл» and English «bet» with a number stay the sum to call', () => {
+    for (const input of [`${FLOP} банк 120 ставка 40`, `${FLOP} банк 120 колл 40`, `${FLOP} pot 120 bet 40`, `${FLOP} ставка 40 банк 120`]) {
+      const q = ok(input);
+      expect(q).toMatchObject({ pot: 120, bet: 40 });
+      expect(q.actions).toBeUndefined();
+    }
+    expect(ok(`${FLOP} bet pot 120 bet 40`)).toMatchObject({ pot: 120, bet: 40, actions: { flop: 'bet' } });
+    expect(ok(`${FLOP} бет банк 120 ставка 40`)).toMatchObject({ pot: 120, bet: 40, actions: { flop: 'bet' } });
+  });
+
+  it('no actions means no field', () => {
+    expect(ok(RIVER).actions).toBeUndefined();
+    expect('actions' in ok('Тт Кч')).toBe(false);
+  });
+
+  it('errors', () => {
+    expect(error('Тт Кч бет')).toBe(
+      '«бет» до флопа не учитывается: действия соперников пиши после карт улицы, например: флоп Дп Вб 2т бет',
+    );
+    expect(error(`${FLOP} тёрн рейз`)).toBe('Действие на тёрне указано, а карт этой улицы на столе нет');
+    expect(error(`${FLOP} поставил на ривере`)).toBe('Действие на ривере указано, а карт этой улицы на столе нет');
+    expect(error(`${FLOP} чек бет`)).toBe('Действие на флопе указано дважды: «чек» и «бет». Оставь одно');
+    expect(error(`${TURN} флоп рейз на флопе чек`)).toBe('Действие на флопе указано дважды: «рейз» и «чек». Оставь одно');
+    expect(error(`${FLOP} рейз 80`)).toBe(
+      '«рейз» — это действие соперника, сумма после него не нужна. Сколько тебе доставить, пиши так: ставка 80',
+    );
+    expect(error(`${FLOP} бет 40`)).toMatch(/^«бет» — это действие соперника/);
+    expect(error(`${FLOP} на флопе`)).toBe('После «на флопе» нужно действие: чек, бет или рейз');
+  });
+});

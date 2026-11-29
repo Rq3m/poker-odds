@@ -3,6 +3,9 @@ import { CARD_HI, CARD_LO, rankPacked } from './evaluator.ts';
 import { disjointCombos, liveCombos } from './hands.ts';
 import { Sfc32 } from './random.ts';
 
+/** Combos one opponent can be dealt. */
+export type Live = readonly (readonly Card[])[];
+
 export interface Spot {
   hero: readonly Card[];
   board?: readonly Card[];
@@ -10,6 +13,8 @@ export interface Spot {
   randomOpponents?: number;
   /** Combos the random opponents are dealt from, uniformly; any two cards when absent. */
   opponentRange?: readonly (readonly Card[])[];
+  /** One range per random opponent; overrides `opponentRange`. */
+  opponentRanges?: readonly Live[];
   dead?: readonly Card[];
 }
 
@@ -170,12 +175,13 @@ export function calculateEquity(spot: Spot, options: EquityOptions = {}): Equity
     villainHi: Int32Array.from(villains, (v) => CARD_HI[v[0]!]! | CARD_HI[v[1]!]!),
   };
 
-  if (spot.opponentRange && randoms > 0) {
-    const live = liveCombos(spot.opponentRange, [...spot.hero, ...board, ...villains.flat(), ...(spot.dead ?? [])]);
-    if (!disjointCombos(live, randoms)) throw new RangeExhaustedError(randoms);
-    const evaluations = live.length * binom(deck.length - 2, need) * (2 + villains.length);
+  const ranges = rangesOf(spot, randoms);
+  if (ranges && randoms > 0) {
+    const live = liveRanges(ranges, [...spot.hero, ...board, ...villains.flat(), ...(spot.dead ?? [])]);
+    if (!dealable(live)) throw new RangeExhaustedError(randoms);
+    const evaluations = live[0]!.length * binom(deck.length - 2, need) * (2 + villains.length);
     if (randoms === 1 && evaluations <= (options.exactLimit ?? DEFAULT_EXACT_LIMIT)) {
-      return enumerateRange(ctx, live);
+      return enumerateRange(ctx, live[0]!);
     }
     return simulateRange(ctx, live, options.iterations ?? DEFAULT_ITERATIONS, options.seed ?? DEFAULT_SEED);
   }
@@ -187,6 +193,45 @@ export function calculateEquity(spot: Spot, options: EquityOptions = {}): Equity
     }
   }
   return simulate(ctx, options.iterations ?? DEFAULT_ITERATIONS, options.seed ?? DEFAULT_SEED);
+}
+
+/** Per-opponent ranges of a spot, or null for any two cards. */
+export function rangesOf(
+  spot: { opponentRange?: Live; opponentRanges?: readonly Live[] },
+  opponents: number,
+): readonly Live[] | null {
+  if (spot.opponentRanges) {
+    if (spot.opponentRanges.length !== opponents) throw new Error('need one range per opponent');
+    return spot.opponentRanges;
+  }
+  return spot.opponentRange ? Array.from({ length: opponents }, () => spot.opponentRange!) : null;
+}
+
+/** Live combos of each range; opponents sharing a range object share the result. */
+export function liveRanges(ranges: readonly Live[], blocked: readonly Card[]): [Card, Card][][] {
+  const done = new Map<Live, [Card, Card][]>();
+  return ranges.map((r) => {
+    let live = done.get(r);
+    if (!live) done.set(r, (live = liveCombos(r, blocked)));
+    return live;
+  });
+}
+
+/**
+ * Whether every opponent can get a combo of his own live range, all disjoint. Ranges are either all
+ * one object or a first range followed by one object shared by the rest (aggressor and callers).
+ */
+export function dealable(live: readonly Live[]): boolean {
+  const [first, ...rest] = live;
+  if (!first) return true;
+  if (rest.every((r) => r === first)) return !!disjointCombos(first, live.length);
+  const other = rest[0]!;
+  if (rest.some((r) => r !== other)) throw new Error('ranges must be one first range and one shared by the rest');
+  for (const [a, b] of first) {
+    const free = other.filter(([x, y]) => x !== a && x !== b && y !== a && y !== b);
+    if (disjointCombos(free, rest.length)) return true;
+  }
+  return false;
 }
 
 export const equityVsRandom = (
@@ -333,39 +378,69 @@ function enumerateRange(ctx: Context, live: readonly (readonly [Card, Card])[]):
 }
 
 /**
- * Deals range opponents by sequential importance sampling. Opponent i takes a uniform live combo that
- * shares no card with opponents 1…i−1, and the deal is weighted by the product of how many such combos
- * each opponent had, so weighted deals are uniform over all valid ones. The compatible combos are
- * counted by inclusion–exclusion on a card-pair table, O(opponents²) per deal.
+ * Deals range opponents by sequential importance sampling. Opponent i takes a uniform combo of his
+ * own range that shares no card with opponents 1…i−1, and the deal is weighted by the product of the
+ * shares of each range that were still open, so weighted deals are uniform over all valid ones.
+ * The open combos are counted by inclusion–exclusion on a card-pair table, O(opponents²) per deal.
  */
 export class RangeDealer {
   /** Cards of the last deal, two per opponent. */
   readonly held: Int32Array;
-  private readonly size: number;
-  private readonly comboA: Int32Array;
-  private readonly comboB: Int32Array;
-  private readonly perCard = new Int32Array(DECK_SIZE);
-  private readonly isLive = new Uint8Array(DECK_SIZE * DECK_SIZE);
+  readonly opponents: number;
+  private readonly rangeOf: Int32Array;
+  private readonly size: Int32Array;
+  private readonly comboA: Int32Array[] = [];
+  private readonly comboB: Int32Array[] = [];
+  private readonly perCard: Int32Array[] = [];
+  private readonly isLive: Uint8Array[] = [];
+  private readonly touching: Int32Array;
   private readonly taken = new Uint8Array(DECK_SIZE);
 
-  constructor(
-    live: readonly (readonly Card[])[],
-    readonly opponents: number,
-  ) {
-    this.size = live.length;
-    this.comboA = Int32Array.from(live, (c) => c[0]!);
-    this.comboB = Int32Array.from(live, (c) => c[1]!);
-    for (const [a, b] of live) {
-      this.perCard[a!]++;
-      this.perCard[b!]++;
-      this.isLive[a! * DECK_SIZE + b!] = this.isLive[b! * DECK_SIZE + a!] = 1;
-    }
-    this.held = new Int32Array(2 * opponents);
+  /** Every opponent from the same live combos. */
+  static uniform(live: Live, opponents: number): RangeDealer {
+    return new RangeDealer(Array.from({ length: opponents }, () => live));
   }
 
-  /** Fills `held` and returns the deal's weight relative to size^opponents; 0 is a dead end. */
+  /** One list of live combos per opponent; the same list object for several opponents is shared. */
+  constructor(ranges: readonly Live[]) {
+    const distinct: Live[] = [];
+    this.opponents = ranges.length;
+    this.rangeOf = Int32Array.from(ranges, (r) => {
+      let t = distinct.indexOf(r);
+      if (t < 0) t = distinct.push(r) - 1;
+      return t;
+    });
+    for (const live of distinct) {
+      this.comboA.push(Int32Array.from(live, (c) => c[0]!));
+      this.comboB.push(Int32Array.from(live, (c) => c[1]!));
+      const perCard = new Int32Array(DECK_SIZE);
+      const isLive = new Uint8Array(DECK_SIZE * DECK_SIZE);
+      for (const [a, b] of live) {
+        perCard[a!]++;
+        perCard[b!]++;
+        isLive[a! * DECK_SIZE + b!] = isLive[b! * DECK_SIZE + a!] = 1;
+      }
+      this.perCard.push(perCard);
+      this.isLive.push(isLive);
+    }
+    this.size = Int32Array.from(distinct, (r) => r.length);
+    this.touching = new Int32Array(distinct.length);
+    this.held = new Int32Array(2 * this.opponents);
+  }
+
+  /** Fills `held` and returns the deal's weight relative to Π range sizes; 0 is a dead end. */
   deal(rng: Sfc32): number {
-    const { size, comboA, comboB, perCard, isLive, taken, held, opponents } = this;
+    return this.size.length === 1 ? this.dealOne(rng) : this.dealMixed(rng);
+  }
+
+  /** Every opponent from one range: the common case, kept free of per-range indirection. */
+  private dealOne(rng: Sfc32): number {
+    const { taken, held, opponents } = this;
+    const size = this.size[0]!;
+    const comboA = this.comboA[0]!;
+    const comboB = this.comboB[0]!;
+    const perCard = this.perCard[0]!;
+    const isLive = this.isLive[0]!;
     let weight = 1;
     let touching = 0;
     let cards = 0;
@@ -397,17 +472,53 @@ export class RangeDealer {
     for (let u = 0; u < cards; u++) taken[held[u]!] = 0;
     return weight;
   }
+
+  private dealMixed(rng: Sfc32): number {
+    const { size, rangeOf, comboA, comboB, perCard, isLive, taken, held, opponents, touching } = this;
+    const kinds = size.length;
+    touching.fill(0);
+    let weight = 1;
+    let cards = 0;
+    for (let v = 0; v < opponents; v++) {
+      const t = rangeOf[v]!;
+      const total = size[t]!;
+      const open = total - touching[t]!;
+      if (open === 0) {
+        weight = 0;
+        break;
+      }
+      weight *= open / total;
+      const as = comboA[t]!;
+      const bs = comboB[t]!;
+      let a = 0;
+      let b = 0;
+      do {
+        const k = rng.below(total);
+        a = as[k]!;
+        b = bs[k]!;
+      } while (taken[a] || taken[b]);
+      if (v < opponents - 1) {
+        for (let r = 0; r < kinds; r++) {
+          const pc = perCard[r]!;
+          const il = isLive[r]!;
+          let fresh = pc[a]! + pc[b]! - il[a * DECK_SIZE + b]!;
+          for (let u = 0; u < cards; u++) fresh -= il[a * DECK_SIZE + held[u]!]! + il[b * DECK_SIZE + held[u]!]!;
+          touching[r] += fresh;
+        }
+      }
+      taken[a] = taken[b] = 1;
+      held[cards++] = a;
+      held[cards++] = b;
+    }
+    for (let u = 0; u < cards; u++) taken[held[u]!] = 0;
+    return weight;
+  }
 }
 
 /** Monte Carlo against range opponents dealt by `RangeDealer`. */
-function simulateRange(
-  ctx: Context,
-  live: readonly (readonly [Card, Card])[],
-  iterations: number,
-  seed: number,
-): EquityResult {
+function simulateRange(ctx: Context, live: readonly Live[], iterations: number, seed: number): EquityResult {
   const { need, randoms, villainLo, villainHi, heroLo, heroHi } = ctx;
-  const dealer = new RangeDealer(live, randoms);
+  const dealer = new RangeDealer(live);
   const held = dealer.held;
   const cards = 2 * randoms;
   const pool = Int32Array.from(ctx.deck);

@@ -6,6 +6,7 @@ function analysis(equity: number, opponents: number, pot?: number, bet?: number)
   const odds = pot !== undefined && bet !== undefined ? potOdds(pot, bet, equity) : null;
   return {
     query: { hero: [0, 1], board: [], dead: [], opponents, style: 'normal', pot, bet },
+    ranges: { applied: [], aggressor: null, caller: null, note: null },
     equity: { equity, win: equity, tie: 0, stdError: 0, exact: true, samples: 1 },
     outs: null,
     potOdds: odds,

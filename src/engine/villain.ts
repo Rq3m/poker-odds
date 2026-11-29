@@ -1,7 +1,6 @@
 import { DECK_SIZE, rankOf, suitOf, type Card } from './cards.ts';
-import { RangeDealer, RangeExhaustedError } from './equity.ts';
+import { RangeDealer, RangeExhaustedError, dealable, liveRanges, rangesOf, type Live } from './equity.ts';
 import { FLUSH, STRAIGHT, categoryOf, evaluate } from './evaluator.ts';
-import { disjointCombos, liveCombos } from './hands.ts';
 import { Sfc32 } from './random.ts';
 
 /** Features 0–8 are the made-hand categories (high card … straight flush), then the draws. */
@@ -31,7 +30,9 @@ export interface VillainSpot {
   board: readonly Card[];
   opponents: number;
   /** Combos an opponent is dealt from; any two cards when absent. */
-  opponentRange?: readonly (readonly Card[])[];
+  opponentRange?: Live;
+  /** One range per opponent, overriding `opponentRange`; `chance` describes the first one. */
+  opponentRanges?: readonly Live[];
   dead?: readonly Card[];
 }
 
@@ -48,9 +49,9 @@ export interface AtLeastOne {
 }
 
 export interface VillainHands {
-  /** Live combos one opponent can hold. */
+  /** Live combos the first opponent can hold. */
   combos: number;
-  /** P(one opponent has the feature), exact over the live combos, by feature. */
+  /** P(the first opponent has the feature), exact over his live combos, by feature. */
   chance: number[];
   /** True when draws are counted: flop and turn only. */
   draws: boolean;
@@ -133,27 +134,35 @@ export function villainHands(spot: VillainSpot, options: VillainOptions = {}): V
     if (!(c >= 0 && c < DECK_SIZE) || known[c]) throw new Error(`invalid or duplicate card ${c}`);
     known[c] = 1;
   }
-  let live: [Card, Card][];
-  if (spot.opponentRange) live = liveCombos(spot.opponentRange, [...hero, ...board, ...dead]);
+  const ranges = rangesOf(spot, opponents);
+  let live: [Card, Card][][];
+  if (ranges) live = liveRanges(ranges, [...hero, ...board, ...dead]);
   else {
     const unseen: Card[] = [];
     for (let c = 0; c < DECK_SIZE; c++) if (!known[c]) unseen.push(c);
-    live = [];
-    for (let i = 0; i < unseen.length; i++) for (let j = i + 1; j < unseen.length; j++) live.push([unseen[i]!, unseen[j]!]);
+    const any: [Card, Card][] = [];
+    for (let i = 0; i < unseen.length; i++) for (let j = i + 1; j < unseen.length; j++) any.push([unseen[i]!, unseen[j]!]);
+    live = Array.from({ length: opponents }, () => any);
   }
-  if (!disjointCombos(live, opponents)) throw new RangeExhaustedError(opponents);
+  if (!dealable(live)) throw new RangeExhaustedError(opponents);
 
   const bitsOf = new Uint16Array(DECK_SIZE * DECK_SIZE);
+  const done = new Set<Live>();
+  for (const list of live) {
+    if (done.has(list)) continue;
+    done.add(list);
+    for (const [a, b] of list) bitsOf[a * DECK_SIZE + b] = bitsOf[b * DECK_SIZE + a] = featuresOf([a, b], board);
+  }
+  const first = live[0]!;
   const counts = new Array<number>(FEATURES).fill(0);
-  for (const [a, b] of live) {
-    const bits = featuresOf([a, b], board);
-    bitsOf[a * DECK_SIZE + b] = bitsOf[b * DECK_SIZE + a] = bits;
+  for (const [a, b] of first) {
+    const bits = bitsOf[a * DECK_SIZE + b]!;
     for (let f = 0; f < FEATURES; f++) if (bits & (1 << f)) counts[f]++;
   }
-  const chance = counts.map((n) => n / live.length);
+  const chance = counts.map((n) => n / first.length);
 
   return {
-    combos: live.length,
+    combos: first.length,
     chance,
     draws: board.length < 5,
     opponents,
@@ -161,10 +170,10 @@ export function villainHands(spot: VillainSpot, options: VillainOptions = {}): V
   };
 }
 
-function atLeastOne(live: [Card, Card][], bitsOf: Uint16Array, opponents: number, options: VillainOptions): AtLeastOne {
+function atLeastOne(live: readonly Live[], bitsOf: Uint16Array, opponents: number, options: VillainOptions): AtLeastOne {
   const rng = new Sfc32(options.seed ?? VILLAIN_SEED);
   const deals = options.deals ?? VILLAIN_DEALS;
-  const dealer = new RangeDealer(live, opponents);
+  const dealer = new RangeDealer(live);
   const held = dealer.held;
   const swx = new Float64Array(FEATURES);
   const sw2x = new Float64Array(FEATURES);
