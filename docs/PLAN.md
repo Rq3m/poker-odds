@@ -14,6 +14,12 @@ Only Sergey uses it. No real money features, no poker-site integration, no scree
 
 ## Slices
 
-1. Engine + tests against known equities (AA vs KK preflop ≈ 82%). Pure library, CLI for manual checks.
-2. Telegram Mini App: card picker buttons, opponents stepper, pot/bet inputs, result card. Hosting and BotFather bot agreed with Sergey before the slice.
-3. Later: text input in bot chat, server deployment.
+1. Done (PR #1): engine + tests against known equities, dead cards, top-pair outs.
+2. Done (PR #1, #2): Telegram Mini App on GitHub Pages (`rq3m.github.io/poker-odds`), «Против случайных» and «Рука против руки» tabs.
+3. Opponent style: тайт / обычный / луз switch; villains drawn from preflop ranges instead of any two cards. Tested like the engine.
+4. Input and redesign, after 2–3 design concepts approved by Sergey:
+   - rank-then-suit card picker, haptic feedback on every tap, swipe = new hand (opponents kept);
+   - outs highlighted in the deck; history of recent hands;
+   - colored verdict plate: green «Колл», yellow «На грани», red «Фолд»;
+   - bright, playful look; classic red/black cards; noticeable animations that never delay input; equity as the big number; sound off by default with a toggle.
+5. Later: text input in bot chat, server deployment.
