@@ -1,3 +1,4 @@
+import { STREET_CARDS, STREET_IN, STREETS as STREET_ORDER, type Action, type Actions, type Street } from './actions.ts';
 import { CLUBS, DIAMONDS, HEARTS, SPADES, card, cardLabel, cardsLabel, type Card } from './cards.ts';
 import { disjointCombos, liveCombos } from './hands.ts';
 import { DEFAULT_STYLE, styleLabel, styleRange, type Style } from './ranges.ts';
@@ -10,6 +11,8 @@ export interface Query {
   style: Style;
   pot?: number;
   bet?: number;
+  /** What the villains did on each street; absent when nothing was said. */
+  actions?: Actions;
 }
 
 export type ParseResult = { ok: true; query: Query } | { ok: false; error: string };
@@ -57,7 +60,16 @@ const styleOf = (word: string): Style | undefined => STYLE_WORDS.find(([re]) => 
 const PLAYERS_WORD = /^(игрок|соперник|оппонент|противник|opponent|player|villain)/;
 const NUMBER = /^\d+(?:\.\d+)?$/;
 
-type Street = 'flop' | 'turn' | 'river';
+const ACTION_WORDS: Record<string, Action> = {
+  чек: 'check', чеки: 'check', чекнул: 'check', чекнули: 'check', чекают: 'check', 'чек-чек': 'check',
+  check: 'check', checked: 'check', checks: 'check',
+  бет: 'bet', бетнул: 'bet', бетанул: 'bet', ставил: 'bet', ставит: 'bet',
+  поставил: 'bet', поставила: 'bet', поставили: 'bet', bets: 'bet',
+  рейз: 'raise', рейзнул: 'raise', рейзанул: 'raise', рейзит: 'raise', ререйз: 'raise',
+  raise: 'raise', raised: 'raise', raises: 'raise',
+};
+/** Street names after «на»: «на флопе», «на тёрне», «на ривере». */
+const STREET_AT: Record<string, Street> = { флопе: 'flop', терне: 'turn', ривере: 'river' };
 
 interface CardItem {
   rank: number;
@@ -99,7 +111,7 @@ function parse(input: string): Query {
   const tokens = input
     .replace(/[\uFE0E\uFE0F]/g, '')
     .replace(/(\d),(\d)/g, '$1.$2')
-    .split(/[\s,;]+/)
+    .split(/[\s,;:—–]+/)
     .filter(Boolean);
   if (tokens.length === 0) fail('Пусто. Напиши свои карты, например: Тт Кч флоп Дп Вб 2т');
 
@@ -115,6 +127,7 @@ function parse(input: string): Query {
   let style: { value: Style; word: string } | null = null;
   let pot: number | undefined;
   let bet: number | undefined;
+  const actions: Actions = {};
   const scripts = new Set<Script>();
   let hasT = false;
   let doubleTe = false;
@@ -147,6 +160,34 @@ function parse(input: string): Query {
     return Number(value);
   };
 
+  /** The action a token names; English «bet» only when no amount follows, then it is the sum to call. */
+  const actionAt = (k: number): Action | undefined => {
+    const w = tokens[k] === undefined ? '' : keyword(tokens[k]!);
+    if (w === 'bet') return tokens[k + 1] !== undefined && NUMBER.test(tokens[k + 1]!) ? undefined : 'bet';
+    return ACTION_WORDS[w];
+  };
+  /** Skips «соперник», «все» in front of an action. */
+  const actionStart = (k: number): number => {
+    const w = tokens[k] === undefined ? '' : keyword(tokens[k]!);
+    return (PLAYERS_WORD.test(w) || w === 'все' || w === 'all') && actionAt(k + 1) ? k + 1 : k;
+  };
+  const setAction = (where: Street, action: Action, k: number): void => {
+    const before = actions[where];
+    if (before && before !== action) {
+      fail(`Действие ${STREET_IN[where]} указано дважды: «${ACTION_NAMES[before]}» и «${tokens[k]}». Оставь одно`);
+    }
+    const amount = tokens[k + 1];
+    if (amount !== undefined && NUMBER.test(amount) && keyword(tokens[k]!) !== 'bet') {
+      fail(`«${tokens[k]}» — это действие соперника, сумма после него не нужна. Сколько тебе доставить, пиши так: ставка ${amount}`);
+    }
+    actions[where] = action;
+  };
+  const currentStreet = (k: number): Street => {
+    const at = [...STREET_ORDER].reverse().find((st) => board.length >= STREET_CARDS[st]);
+    if (!at) fail(`«${tokens[k]}» до флопа не учитывается: действия соперников пиши после карт улицы, например: флоп Дп Вб 2т бет`);
+    return at;
+  };
+
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]!;
     const word = keyword(token);
@@ -159,6 +200,32 @@ function parse(input: string): Query {
     const styleWord = styleOf(word);
     if (streetWord || compact || playersCount || isDeadWord || styleWord || [OPPONENT_WORDS, POT_WORDS, BET_WORDS].some((w) => w.has(word))) {
       closeDead();
+    }
+
+    const labelled = (streetWord || STREET_AT[word]) && actionAt(actionStart(i + 1));
+    const onStreet = word === 'на' && STREET_AT[keyword(next ?? '')] !== undefined;
+    const acting = actionAt(actionStart(i)) !== undefined && !(styleWord || streetWord);
+    if (labelled || onStreet || acting) {
+      closeDead();
+      let k = i;
+      let where: Street | undefined;
+      if (onStreet) where = STREET_AT[keyword(tokens[++k]!)];
+      else if (labelled) where = streetWord ?? STREET_AT[word];
+      if (where) {
+        k = actionStart(k + 1);
+        const action = actionAt(k);
+        if (!action) fail(`После «на ${tokens[k - 1]}» нужно действие: чек, бет или рейз`);
+        setAction(where, action, k);
+      } else {
+        const at = actionStart(k);
+        const action = actionAt(at)!;
+        k = at;
+        if (keyword(tokens[k + 1] ?? '') === 'на' && STREET_AT[keyword(tokens[k + 2] ?? '')]) k += 2;
+        else if (STREET_AT[keyword(tokens[k + 1] ?? '')]) k += 1;
+        setAction(k > at ? STREET_AT[keyword(tokens[k]!)]! : currentStreet(at), action, at);
+      }
+      i = k;
+      continue;
     }
 
     if (styleWord) {
@@ -288,6 +355,12 @@ function parse(input: string): Query {
     seen.add(c);
   }
 
+  for (const st of STREET_ORDER) {
+    if (actions[st] && board.length < STREET_CARDS[st]) {
+      fail(`Действие ${STREET_IN[st]} указано, а карт этой улицы на столе нет`);
+    }
+  }
+
   if (bet !== undefined && pot === undefined) fail('Для пот-оддс нужен ещё банк: например, банк 120 ставка 40');
   if (pot !== undefined && bet === undefined) fail('Для пот-оддс нужна ещё ставка: например, банк 120 ставка 40');
   if (bet !== undefined && bet <= 0) fail('Ставка должна быть больше нуля');
@@ -310,10 +383,12 @@ function parse(input: string): Query {
     query.pot = pot;
     query.bet = bet;
   }
+  if (Object.keys(actions).length) query.actions = actions;
   return query;
 }
 
 const STREET_LABEL: Record<Street, string> = { flop: 'флоп', turn: 'тёрн', river: 'ривер' };
+const ACTION_NAMES: Record<Action, string> = { check: 'чек', bet: 'бет', raise: 'рейз' };
 
 function readCardToken(token: string): TokenCards {
   const chars = Array.from(token);

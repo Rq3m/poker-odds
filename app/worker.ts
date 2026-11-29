@@ -3,7 +3,7 @@ import {
   analyze,
   equityVsHands,
   nextCardEquities,
-  styleRange,
+  rangesFor,
   villainHands,
   type Analysis,
   type Card,
@@ -33,13 +33,10 @@ export type Response =
   | { id: number; kind: 'villain'; villain: VillainHands; ms: number }
   | { id: number; kind: 'error'; message: string; ms: number };
 
-const spotOf = (q: Query) => ({
-  hero: q.hero,
-  board: q.board,
-  opponents: q.opponents,
-  opponentRange: q.style === 'any' ? undefined : styleRange(q.style).combos,
-  dead: q.dead,
-});
+const spotOf = (q: Query) => {
+  const { opponentRange, opponentRanges } = rangesFor(q);
+  return { hero: q.hero, board: q.board, opponents: q.opponents, opponentRange, opponentRanges, dead: q.dead };
+};
 
 function answer(request: Request): Response {
   const { id } = request;

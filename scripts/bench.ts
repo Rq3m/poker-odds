@@ -1,4 +1,4 @@
-import { analyze, nextCardEquities, parseInput, styleRange, villainHands } from '../src/engine/index.ts';
+import { analyze, nextCardEquities, parseInput, rangesFor, styleRange, villainHands } from '../src/engine/index.ts';
 
 const spots = [
   ['preflop', 'Тт Кч'],
@@ -102,3 +102,50 @@ for (const style of styles) {
   }
 }
 console.log(`worst villain ${worstVillain.toFixed(1)} ms`);
+
+const actionSpots = [
+  ['flop: bet', 'Тч Кч флоп Дч 7ч 2т бет'],
+  ['flop: raise', 'Тч Кч флоп Дч 7ч 2т рейз'],
+  ['turn: bet, bet', 'Тч Кч флоп Дч 7ч 2т бет терн 3б бет'],
+  ['turn: bet, raise', 'Тч Кч флоп Дч 7ч 2т бет терн 3б рейз'],
+  ['river: bet, check, bet', 'Тч Кч флоп Дч 7ч 2т бет терн 3б чек ривер 9п бет'],
+  ['river: raise ×3', 'Тч Кч флоп Дч 7ч 2т рейз терн 3б рейз ривер 9п рейз'],
+];
+let worstActions = 0;
+let worstActionGrid = 0;
+let worstActionVillain = 0;
+console.log('\nvillain actions: parse + narrow + analyze, then the next-card grid and villain hands on the same spot');
+console.log('style    spot                    opp  first ms  median ms  max ms  method       grid ms  villain ms');
+for (const style of styles) {
+  for (const [name, base] of actionSpots) {
+    for (const opponents of [1, 2, 4, 8]) {
+      const input = `${base} против ${opponents} ${style}`;
+      const first = time(input);
+      const samples = Array.from({ length: runs }, () => time(input)).sort((a, b) => a - b);
+      worstActions = Math.max(worstActions, first, samples[runs - 1]!);
+      const parsed = parseInput(input);
+      if (!parsed.ok) throw new Error(parsed.error);
+      const q = parsed.query;
+      const method = analyze(q).equity.exact ? 'exact' : 'monte carlo';
+      const extra = (run: () => unknown) => {
+        const started = performance.now();
+        run();
+        return performance.now() - started;
+      };
+      const spot = () => {
+        const r = rangesFor(q);
+        return { hero: q.hero, board: q.board, opponents, opponentRange: r.opponentRange, opponentRanges: r.opponentRanges, dead: q.dead };
+      };
+      const grid = q.board.length < 5 ? extra(() => nextCardEquities(spot())) : 0;
+      const villain = extra(() => villainHands(spot()));
+      worstActionGrid = Math.max(worstActionGrid, grid);
+      worstActionVillain = Math.max(worstActionVillain, villain);
+      console.log(
+        `${style.padEnd(8)} ${name!.padEnd(23)} ${String(opponents).padStart(3)} ${first.toFixed(1).padStart(9)} ` +
+          `${samples[runs >> 1]!.toFixed(1).padStart(10)} ${samples[runs - 1]!.toFixed(1).padStart(7)}  ${method.padEnd(11)} ` +
+          `${(grid ? grid.toFixed(1) : '—').padStart(8)} ${villain.toFixed(1).padStart(11)}`,
+      );
+    }
+  }
+}
+console.log(`worst with actions ${worstActions.toFixed(1)} ms, grid ${worstActionGrid.toFixed(1)} ms, villain ${worstActionVillain.toFixed(1)} ms`);

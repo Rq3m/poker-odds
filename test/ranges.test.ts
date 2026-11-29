@@ -99,7 +99,7 @@ describe('multiway vs ranges', () => {
           exact.set(k, (exact.get(k) ?? 0) + 1);
           total++;
         }
-    const dealer = new RangeDealer(live, 3);
+    const dealer = RangeDealer.uniform(live, 3);
     const rng = new Sfc32(11);
     const seen = new Map<string, number>();
     let weights = 0;
@@ -141,7 +141,7 @@ describe('card removal', () => {
       const live = liveCombos(styleRange(style).combos, fixed);
       if (!disjointCombos(live, opponents)) continue;
       const inRange = new Set(styleRange(style).combos.map(([a, b]) => a * 64 + b));
-      const dealer = new RangeDealer(live, opponents);
+      const dealer = RangeDealer.uniform(live, opponents);
       for (let deal = 0; deal < 50; deal++) {
         if (!dealer.deal(rng)) continue;
         const held = [...dealer.held];

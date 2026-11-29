@@ -1,3 +1,4 @@
+import { STREET_CARDS, STREETS, type Action, type Actions, type Street } from '../src/engine/actions.ts';
 import { card, rankLabel as engineRankLabel, rankOf, suitOf, type Card } from '../src/engine/cards.ts';
 import { pct, type Analysis } from '../src/engine/analyze.ts';
 import type { EquityResult } from '../src/engine/equity.ts';
@@ -6,7 +7,7 @@ import { findOuts, type OutsResult } from '../src/engine/outs.ts';
 import { MAX_OPPONENTS, type Query } from '../src/engine/parser.ts';
 import { DEFAULT_STYLE, styleLabel, type Style } from '../src/engine/ranges.ts';
 import { FEATURE_LABELS, FLUSH_DRAW, GUTSHOT, OPEN_ENDED, type VillainHands } from '../src/engine/villain.ts';
-import { parseHistory, shortWord, upsert, verdictOf, type Entry, type Tone } from './history.ts';
+import { movesLabel, parseHistory, shortWord, upsert, verdictOf, type Entry, type Tone } from './history.ts';
 import type { Request, Response, Versus } from './worker.ts';
 
 type Mode = 'random' | 'versus';
@@ -31,6 +32,8 @@ const SUIT_NAME = ['трефы', 'бубны', 'червы', 'пики'];
 const PICKER_SUITS = [2, 1, 0, 3];
 const STREET_NAMES = ['флоп', 'флоп', 'флоп', 'тёрн', 'ривер'];
 const STREET_BY_COUNT = ['префлоп', '', '', 'флоп', 'тёрн', 'ривер'];
+const STREET_WORD: Record<Street, string> = { flop: 'флоп', turn: 'тёрн', river: 'ривер' };
+const MOVE_WORD: Record<Action, string> = { check: 'чек', bet: 'ставка', raise: 'рейз' };
 
 const STYLE_KEY = 'poker-odds:style';
 const OPPONENTS_KEY = 'poker-odds:opponents';
@@ -77,6 +80,9 @@ const state = {
   target: { zone: 'hero', index: 0 } as Target,
   opponents: savedOpponents(),
   style: savedStyle(),
+  actions: {} as Actions,
+  /** Street the action control edits; null follows the latest one on the board. */
+  street: null as Street | null,
 };
 
 let picking = false;
@@ -114,6 +120,9 @@ const insightEl = $('insight');
 const insightTitleEl = $('insight-title');
 const insightNoteEl = $('insight-note');
 const insightBodyEl = $('insight-body');
+const movesEl = $('moves');
+const streetsEl = $('streets');
+const moveEl = $('move');
 
 function newId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -230,6 +239,19 @@ const amount = (input: HTMLInputElement): number | null => {
 const slotCard = (t: Target): Card | null => (t.zone === 'dead' ? null : state[t.zone][t.index]!);
 const same = (a: Target | null, b: Target) => !!a && a.zone === b.zone && a.index === b.index;
 
+const revealed = (): Street[] => STREETS.filter((st) => cards(state.board).length >= STREET_CARDS[st]);
+const editing = (): Street | null => {
+  const open = revealed();
+  return state.street && open.includes(state.street) ? state.street : (open[open.length - 1] ?? null);
+};
+
+/** Actions of the streets on the board; a street taken off the board loses its action. */
+function liveActions(): Actions {
+  const open = revealed();
+  for (const st of STREETS) if (!open.includes(st)) delete state.actions[st];
+  return { ...state.actions };
+}
+
 function problem(): string | null {
   if (state.hero.some((c) => c === null)) return 'Выбери свои две карты';
   if (versus() && state.villain.some((c) => c === null)) return 'Выбери две карты соперника';
@@ -254,6 +276,8 @@ function job(): Job {
     query.pot = pot;
     query.bet = bet;
   }
+  const actions = liveActions();
+  if (Object.keys(actions).length) query.actions = actions;
   return { kind: 'random', query };
 }
 
@@ -330,9 +354,29 @@ function renderControls(): void {
   }
 }
 
+function renderMoves(): void {
+  const open = revealed();
+  const at = editing();
+  const actions = liveActions();
+  movesEl.hidden = at === null;
+  streetsEl.innerHTML = open
+    .map((st) => {
+      const move = actions[st];
+      const label = `${STREET_WORD[st]}: ${move ? MOVE_WORD[move] : 'не отмечено'}`;
+      return `<button type="button" role="tab" data-street="${st}" aria-selected="${st === at}" aria-label="${label}">${STREET_WORD[st]}${move ? `<i class="${move}"></i>` : ''}</button>`;
+    })
+    .join('');
+  for (const button of moveEl.querySelectorAll<HTMLButtonElement>('button')) {
+    const on = at !== null && actions[at] === button.dataset.move;
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
+  }
+}
+
 function render(): void {
   renderControls();
   renderSlots();
+  renderMoves();
   if (picking) renderPicker();
 }
 
@@ -380,6 +424,7 @@ function randomView(a: Analysis, ms: number): string {
     </div>
     <div class="plate ${v.tone}"><b>${v.word}</b><span>${v.lines.join('<br>')}</span></div>
     <div class="meter" aria-hidden="true"><i style="width:${fmt(equity.equity)}%"></i>${odds ? `<s style="left:${fmt(odds.required)}%"></s>` : ''}</div>
+    ${a.ranges.note ? `<p class="rnote">${a.ranges.note}</p>` : ''}
     ${outsView(a.outs)}
     ${actionsView(a.query)}
     <div class="confetti" aria-hidden="true">${CONFETTI}</div>`;
@@ -476,6 +521,7 @@ function remember(): void {
     style: state.style,
     pot: potEl.value.trim(),
     bet: betEl.value.trim(),
+    ...(versus() ? {} : { actions: liveActions() }),
     equity,
     tone,
     word,
@@ -495,11 +541,12 @@ function renderHistory(): void {
     .map((e) => {
       const who = e.mode === 'versus' ? 'рука против руки' : `×${e.opponents} ${styleLabel(e.style, e.opponents)}`;
       const money = e.mode === 'random' && e.pot && e.bet ? `${e.pot} / ${e.bet}` : STREET_BY_COUNT[e.board.length] || 'флоп';
+      const moves = e.mode === 'random' && e.actions ? movesLabel(e.actions) : '';
       const now = e.id === handId;
       const groups = [e.hero, e.villain, e.board].filter((g) => g.length).map((g) => chips(g));
       return `<li><button type="button" class="${now ? 'now' : ''}" data-id="${e.id}">
         <span class="chips">${groups.join('<i class="sep"></i>')}</span>
-        <p class="hm">${now ? 'сейчас' : time(e.at)} · ${who} · ${money}</p>
+        <p class="hm">${now ? 'сейчас' : time(e.at)} · ${who} · ${money}${moves ? ` · ${moves}` : ''}</p>
         <span class="he"><b>${fmt(e.equity)}%</b><span class="vd ${e.tone}">${e.word}</span></span>
       </button></li>`;
     })
@@ -516,6 +563,8 @@ function restore(entry: Entry): void {
   if (entry.style !== 'any') state.style = entry.style;
   potEl.value = entry.pot;
   betEl.value = entry.bet;
+  state.actions = { ...entry.actions };
+  state.street = null;
   handId = entry.id;
   state.target = nextEmpty();
   shown = { value: shown.value, tone: '', strong: true };
@@ -575,8 +624,10 @@ let insightQuery: Query | null = null;
 let insightId = 0;
 let insightKey = '';
 let gridPick: Card | null = null;
+/** «Что у соперника» describes the one who bet or raised. */
+let aggressorView = false;
 
-const keyOf = (kind: Insight, q: Query) => JSON.stringify([kind, q.hero, q.board, q.dead, q.opponents, q.style]);
+const keyOf = (kind: Insight, q: Query) => JSON.stringify([kind, q.hero, q.board, q.dead, q.opponents, q.style, q.actions ?? {}]);
 
 insightWorker.onmessage = (event: MessageEvent<Response>) => {
   const response = event.data;
@@ -596,10 +647,12 @@ function openInsight(kind: Insight): void {
   gridPick = null;
   insightEl.hidden = false;
   insightTitleEl.textContent = kind === 'next' ? 'Следующая карта' : 'Что у соперника';
+  const narrowed = last.analysis.ranges.applied.length > 0;
   insightNoteEl.textContent =
     kind === 'next'
-      ? `${query.board.length === 3 ? 'тёрн' : 'ривер'} · против ${query.opponents} · ${styleLabel(query.style, query.opponents)}`
-      : `${STREET_BY_COUNT[query.board.length]} · диапазон: ${styleLabel(query.style, 1)}`;
+      ? `${query.board.length === 3 ? 'тёрн' : 'ривер'} · против ${query.opponents} · ${styleLabel(query.style, query.opponents)}${narrowed ? ' · с учётом ставок' : ''}`
+      : `${STREET_BY_COUNT[query.board.length]} · диапазон: ${styleLabel(query.style, 1)}${narrowed ? ', сужен ставками' : ''}`;
+  aggressorView = narrowed;
   const cached = insightCache.get(insightKey);
   if (cached) renderInsight(cached);
   else {
@@ -694,7 +747,12 @@ function villainView(v: VillainHands, ms: number): string {
   const made = sorted([0, 1, 2, 3, 4, 5, 6, 7, 8]);
   const draws = v.draws ? sorted([FLUSH_DRAW, OPEN_ENDED, GUTSHOT]) : [];
   const list = multi ? 'vh multi' : 'vh';
-  const cols = multi ? `<p class="cols"><span>у одного</span><span>хотя бы у одного из ${v.opponents}</span></p>` : '';
+  const one = aggressorView ? 'у агрессора' : 'у одного';
+  const cols = multi
+    ? `<p class="cols"><span>${one}</span><span>хотя бы у одного из ${v.opponents}</span></p>`
+    : aggressorView
+      ? `<p class="cols one"><span>${one}</span></p>`
+      : '';
   const drawBlock = v.draws
     ? `<p class="lbl">Дро</p>${draws.length ? `<ul class="${list}">${draws.map(row).join('')}</ul>` : '<p class="quiet">Дро нет ни у одной руки</p>'}`
     : '';
@@ -802,6 +860,7 @@ function place(c: Card): void {
   }
   const wasEmpty = state[t.zone][t.index] === null;
   state[t.zone][t.index] = c;
+  if (t.zone === 'board') state.street = null;
   dealt = { ...t };
   const next = firstEmpty();
   if (!wasEmpty || !next || segment(next) !== segment(t)) {
@@ -875,6 +934,8 @@ function newHand(): void {
   state.villain = [null, null];
   state.board = [null, null, null, null, null];
   state.dead = [];
+  state.actions = {};
+  state.street = null;
   potEl.value = '';
   betEl.value = '';
   handId = newId();
@@ -947,6 +1008,26 @@ styleEl.addEventListener('click', (event) => {
   write(STYLE_KEY, state.style);
   haptic.select();
   renderControls();
+  recalc();
+});
+
+streetsEl.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-street]');
+  if (!button) return;
+  state.street = button.dataset.street as Street;
+  haptic.select();
+  renderMoves();
+});
+
+moveEl.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-move]');
+  const at = editing();
+  if (!button || !at) return;
+  const move = button.dataset.move as Action;
+  if (state.actions[at] === move) delete state.actions[at];
+  else state.actions[at] = move;
+  haptic.select();
+  renderMoves();
   recalc();
 });
 
