@@ -9,4 +9,5 @@ export * from './analyze.ts';
 export * from './nextcard.ts';
 export * from './villain.ts';
 export * from './actions.ts';
+export * from './trainer.ts';
 export { Sfc32, createRng, type Rng } from './random.ts';

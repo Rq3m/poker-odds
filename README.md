@@ -37,3 +37,18 @@ Villain actions after the flop narrow the ranges (`src/engine/actions.ts`). Per 
 Write them after the street's cards (`флоп Дп Вб 2т бет`), with the street (`флоп: бет`, `тёрн рейз`, `на флопе чек`, `соперник поставил на флопе`), in English (`check`, `raise`, `bet` with no number after it). `ставка 40` and `bet 40` stay the sum to call.
 On every street with a bet or a raise the aggressor keeps the strongest share of his current range and each caller drops the weakest share, on the board as it was then; checks change nothing. The shares by style are the `NARROWING` table.
 Strength = the share of his range a combo beats now (ties half) + (1 − that) × min(1, 2 × P(hit a strong draw by the river)); strong draws are a flush draw (9 outs), an open-ender (8), flush + gutshot (12), flush + open-ender (15). The same villain is the aggressor on every street. If hero's and dead cards leave the narrowed ranges no hands, the latest action is dropped and the result says so.
+
+## Evening and trainer
+
+The clock button opens «Вечер · История · Тренажёр».
+Under the result card is an optional «Моё решение»: «Фолд», «Колл» or «Ва-банк». The verdict and the equity on the screen are kept with the mark.
+«Ва-банк» opens a sheet for the pot (filled in with pot + call when they are entered) and the result: «выиграл», «проиграл» or «делёж» with a share of ½, ⅓ or ¼.
+An evening starts by itself on the first hand after 6 hours without hands (it runs across midnight), or by «Новый вечер»; the last 30 are kept.
+«Вечер» shows hands, calls and all-ins vs folds, how often the decision followed the verdict (a call on «Колл», a fold on «Фолд»; other verdicts are not counted) and «Везение»: chips the all-ins brought back minus equity × pot, over the all-ins with a pot and a result. The pure functions are in `app/stats.ts`.
+
+Everything is stored on the phone only, in one localStorage document `poker-odds:data` (`v: 2`): `history` (the 20 last hands, the same entries as before) and `evenings` (newest first; each `{ id, start, hands: [{ id, at, tone, mark? }] }`).
+On first load a version 1 history (`poker-odds:history`, a bare array) is read, its hands are counted into evenings by the same 6-hour rule, and the old key is left untouched. A document with another version or broken JSON falls back to that migration; malformed rows are dropped one by one.
+
+«Тренажёр» deals a random spot from a seed (`src/engine/trainer.ts`, `makeQuestion`): hero from the loose range, 1–4 opponents of a style, preflop to river, sometimes dead cards and villain actions on the streets dealt, and for a call/fold question a pot and a call in chips.
+Spots with equity ≥ 95% or ≤ 5%, or a call more than 25 pp from the line, are let through only 10% of the time. The answer is `analyze` of the spot, the same number the table would show.
+A guess scores 3 points within 2 pp, 2 within 5, 1 within 10; a call/fold answer 2 when it is on the right side of the pot odds (both count within 2 pp). The streak, best streak and score belong to a sitting (6 hours without answers starts a new one, or «Заново»); the average error and call/fold rate are all-time (`poker-odds:trainer`).
