@@ -1,8 +1,10 @@
-import { card, rankLabel, rankOf, suitOf, type Card } from '../src/engine/cards.ts';
+import { card, cardLabel, rankLabel, rankOf, suitOf, type Card } from '../src/engine/cards.ts';
 import { pct, type Analysis } from '../src/engine/analyze.ts';
 import type { EquityResult } from '../src/engine/equity.ts';
+import { findOuts, type OutsResult } from '../src/engine/outs.ts';
 import { MAX_OPPONENTS, type Query } from '../src/engine/parser.ts';
 import { DEFAULT_STYLE, styleLabel, type Style } from '../src/engine/ranges.ts';
+import { parseHistory, shortWord, upsert, verdictOf, type Entry, type Tone } from './history.ts';
 import type { Request, Response, Versus } from './worker.ts';
 
 type Mode = 'random' | 'versus';
@@ -13,25 +15,48 @@ interface Target {
   index: number;
 }
 
-const SUITS = ['♣', '♦', '♥', '♠'];
-const SUIT_ROWS = [3, 2, 1, 0];
+const SUIT_CLASS = ['c', 'd', 'h', 's'];
+const SUIT_GLYPH = ['♣︎', '♦︎', '♥︎', '♠︎'];
+const SUIT_NAME = ['трефы', 'бубны', 'червы', 'пики'];
+const PICKER_SUITS = [2, 1, 0, 3];
 const STREET_NAMES = ['флоп', 'флоп', 'флоп', 'тёрн', 'ривер'];
+const STREET_BY_COUNT = ['префлоп', '', '', 'флоп', 'тёрн', 'ривер'];
 
 const STYLE_KEY = 'poker-odds:style';
+const OPPONENTS_KEY = 'poker-odds:opponents';
+const SOUND_KEY = 'poker-odds:sound';
+const HISTORY_KEY = 'poker-odds:history';
+
+const read = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const write = (key: string, value: string): void => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+};
 
 const savedStyle = (): Style => {
-  try {
-    const value = localStorage.getItem(STYLE_KEY);
-    return value === 'tight' || value === 'normal' || value === 'loose' ? value : DEFAULT_STYLE;
-  } catch {
-    return DEFAULT_STYLE;
-  }
+  const value = read(STYLE_KEY);
+  return value === 'tight' || value === 'normal' || value === 'loose' ? value : DEFAULT_STYLE;
+};
+const savedOpponents = (): number => {
+  const n = Number(read(OPPONENTS_KEY));
+  return Number.isInteger(n) && n >= 1 && n <= MAX_OPPONENTS ? n : 1;
 };
 
 const tg = window.Telegram?.WebApp;
+const inTelegram = !!tg && tg.platform !== 'unknown';
+const tgAtLeast = (v: string) => inTelegram && (tg!.isVersionAtLeast?.(v) ?? false);
 tg?.ready();
 tg?.expand();
 tg?.disableVerticalSwipes?.();
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 const state = {
   mode: 'random' as Mode,
@@ -40,23 +65,111 @@ const state = {
   board: [null, null, null, null, null] as (Card | null)[],
   dead: [] as Card[],
   target: { zone: 'hero', index: 0 } as Target,
-  opponents: 1,
+  opponents: savedOpponents(),
   style: savedStyle(),
 };
+
+let picking = false;
+let pickRank: number | null = null;
+let dealt: Target | null = null;
+let handId = newId();
+let history = parseHistory(read(HISTORY_KEY));
+let soundOn = read(SOUND_KEY) === '1';
+let shown = { value: null as number | null, tone: '', strong: false };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const appEl = document.querySelector<HTMLElement>('.app')!;
 const tabsEl = $('tabs');
+const tableEl = $('table');
 const heroEl = $('hero');
 const villainEl = $('villain');
 const boardEl = $('board');
+const boardLabelEl = $('board-label');
 const deadEl = $('dead');
-const deckEl = $('deck');
 const resultEl = $('result');
 const opponentsEl = $('opponents');
 const styleEl = $('style');
 const potEl = $<HTMLInputElement>('pot');
 const betEl = $<HTMLInputElement>('bet');
+const soundEl = $<HTMLButtonElement>('sound');
+const pickerEl = $('picker');
+const pickerTitleEl = $('picker-title');
+const pickerNoteEl = $('picker-note');
+const deadListEl = $('dead-list');
+const ranksEl = $('ranks');
+const suitsEl = $('suits');
+const historyEl = $('history');
+const historyListEl = $('history-list');
+
+function newId(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/* ---------- theme, haptics, sound ---------- */
+
+function applyTheme(): void {
+  if (!inTelegram) return;
+  document.documentElement.dataset.theme = tg!.colorScheme;
+  if (tgAtLeast('6.1')) {
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    tg!.setHeaderColor?.(bg);
+    tg!.setBackgroundColor?.(bg);
+  }
+}
+applyTheme();
+tg?.onEvent?.('themeChanged', applyTheme);
+
+const haptic = {
+  select: () => tg?.HapticFeedback?.selectionChanged(),
+  tap: (style: 'light' | 'medium' = 'light') => tg?.HapticFeedback?.impactOccurred(style),
+  verdict: (tone: Tone) => {
+    const kind = tone === 'go' ? 'success' : tone === 'edge' ? 'warning' : tone === 'no' ? 'error' : null;
+    if (kind) tg?.HapticFeedback?.notificationOccurred?.(kind);
+  },
+};
+
+let audio: AudioContext | null = null;
+
+function beep(freq: number, delay = 0, length = 0.07, type: OscillatorType = 'triangle'): void {
+  if (!soundOn) return;
+  try {
+    audio ??= new AudioContext();
+    const t = audio.currentTime + delay;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.16, t + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t);
+    osc.stop(t + length + 0.02);
+  } catch {}
+}
+
+const sound = {
+  card: () => beep(1100, 0, 0.045),
+  verdict: (tone: Tone) => {
+    if (tone === 'go') {
+      beep(660);
+      beep(990, 0.08);
+    } else if (tone === 'edge') beep(560, 0, 0.12);
+    else if (tone === 'no') {
+      beep(330, 0, 0.1, 'sawtooth');
+      beep(240, 0.09, 0.14, 'sawtooth');
+    }
+  },
+  strong: () => [784, 988, 1175, 1568].forEach((f, i) => beep(f, i * 0.06, 0.09)),
+};
+
+function renderSound(): void {
+  soundEl.setAttribute('aria-pressed', String(soundOn));
+  soundEl.setAttribute('aria-label', soundOn ? 'Выключить звук' : 'Включить звук');
+  soundEl.querySelector('use')!.setAttribute('href', soundOn ? '#i-sound' : '#i-mute');
+}
+
+/* ---------- worker ---------- */
 
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 let requestId = 0;
@@ -69,6 +182,7 @@ worker.onmessage = (event: MessageEvent<Response>) => {
   if (event.data.id === requestId) {
     last = event.data;
     renderResult();
+    remember();
   }
   if (pending) {
     const next = pending;
@@ -86,21 +200,21 @@ function send(job: Job): void {
   worker.postMessage({ id: ++requestId, ...job } satisfies Request);
 }
 
+/* ---------- state helpers ---------- */
+
 const versus = () => state.mode === 'versus';
+const cards = (list: (Card | null)[]): Card[] => list.filter((c): c is Card => c !== null);
 
 const used = (): Set<Card> =>
-  new Set(
-    [...state.hero, ...(versus() ? state.villain : []), ...state.board, ...state.dead].filter(
-      (c): c is Card => c !== null,
-    ),
-  );
-
-const cards = (list: (Card | null)[]): Card[] => list.filter((c): c is Card => c !== null);
+  new Set([...state.hero, ...(versus() ? state.villain : []), ...state.board, ...state.dead].filter((c): c is Card => c !== null));
 
 const amount = (input: HTMLInputElement): number | null => {
   const value = Number(input.value.replace(',', '.').trim());
   return input.value.trim() && Number.isFinite(value) && value >= 0 ? value : null;
 };
+
+const slotCard = (t: Target): Card | null => (t.zone === 'dead' ? null : state[t.zone][t.index]!);
+const same = (a: Target | null, b: Target) => !!a && a.zone === b.zone && a.index === b.index;
 
 function problem(): string | null {
   if (state.hero.some((c) => c === null)) return 'Выбери свои две карты';
@@ -119,14 +233,7 @@ function job(): Job {
   const board = cards(state.board);
   const dead = [...state.dead];
   if (versus()) return { kind: 'versus', spot: { hero: cards(state.hero), villain: cards(state.villain), board, dead } };
-
-  const query: Query = {
-    hero: [state.hero[0]!, state.hero[1]!],
-    board,
-    dead,
-    opponents: state.opponents,
-    style: state.style,
-  };
+  const query: Query = { hero: [state.hero[0]!, state.hero[1]!], board, dead, opponents: state.opponents, style: state.style };
   const pot = amount(potEl);
   const bet = amount(betEl);
   if (pot !== null && bet !== null && bet > 0) {
@@ -148,187 +255,497 @@ function recalc(): void {
   send(job());
 }
 
-function cardFace(c: Card): string {
-  return `<span class="face s${suitOf(c)}"><b>${rankLabel(rankOf(c))}</b><i>${SUITS[suitOf(c)]}</i></span>`;
+function order(): Target[] {
+  const zones: Zone[] = versus() ? ['hero', 'villain', 'board'] : ['hero', 'board'];
+  return zones.flatMap((zone) => (zone === 'board' ? [0, 1, 2, 3, 4] : [0, 1]).map((index) => ({ zone, index })));
 }
 
-function slot(zone: Zone, index: number, c: Card | null, caption = ''): string {
-  const active = state.target.zone === zone && state.target.index === index ? ' active' : '';
-  const body = c === null ? `<span class="empty">${caption}</span>` : cardFace(c);
-  return `<button class="slot${c === null ? '' : ' filled'}${active}" data-zone="${zone}" data-index="${index}">${body}</button>`;
+const firstEmpty = (): Target | null => order().find((t) => slotCard(t) === null) ?? null;
+const nextEmpty = (): Target => firstEmpty() ?? { zone: 'board', index: 4 };
+
+const segment = (t: Target) => (t.zone === 'board' ? (t.index < 3 ? 'flop' : `b${t.index}`) : t.zone === 'villain' ? 'hero' : t.zone);
+
+/* ---------- rendering ---------- */
+
+const fmt = (x: number) => (x * 100).toFixed(1);
+
+function chip(c: Card): string {
+  return `<span class="k m ${SUIT_CLASS[suitOf(c)]}" data-r="${rankLabel(rankOf(c))}"></span>`;
+}
+
+const chips = (list: readonly Card[]) => [...list].sort((a, b) => b - a).map(chip).join('');
+
+function slot(zone: Zone, index: number, c: Card | null, caption: string): string {
+  const t = { zone, index };
+  const on = same(state.target, t) && (c === null || picking) ? ' on' : '';
+  if (c === null) {
+    return `<button class="k e${on}" data-zone="${zone}" data-index="${index}" data-l="${caption}" aria-label="${caption}: выбрать карту"></button>`;
+  }
+  const deal = same(dealt, t) ? ' deal' : '';
+  return `<button class="k ${SUIT_CLASS[suitOf(c)]}${on}${deal}" data-zone="${zone}" data-index="${index}" data-r="${rankLabel(rankOf(c))}" aria-label="${cardLabel(c)}: заменить"></button>`;
 }
 
 function renderSlots(): void {
-  heroEl.innerHTML = state.hero.map((c, i) => slot('hero', i, c)).join('');
-  villainEl.innerHTML = state.villain.map((c, i) => slot('villain', i, c)).join('');
+  heroEl.innerHTML = state.hero.map((c, i) => slot('hero', i, c, 'карта')).join('');
+  villainEl.innerHTML = state.villain.map((c, i) => slot('villain', i, c, 'карта')).join('');
   boardEl.innerHTML = state.board.map((c, i) => slot('board', i, c, STREET_NAMES[i]!)).join('');
-  deadEl.innerHTML =
-    state.dead
-      .map((c, i) => `<button class="slot filled mini" data-zone="dead" data-index="${i}">${cardFace(c)}</button>`)
-      .join('') +
-    `<button class="slot add${state.target.zone === 'dead' ? ' active' : ''}" data-zone="dead" data-index="-1" aria-label="Добавить вышедшую карту">+</button>`;
-}
-
-function renderDeck(): void {
-  const taken = used();
-  deckEl.innerHTML = SUIT_ROWS.map(
-    (suit) =>
-      `<div class="suit-row">${Array.from({ length: 13 }, (_, k) => {
-        const c = card(12 - k, suit);
-        const label = rankLabel(rankOf(c));
-        return `<button class="pick s${suit}" data-card="${c}" ${taken.has(c) ? 'disabled' : ''} aria-label="${label}${SUITS[suit]}">${label}<i>${SUITS[suit]}</i></button>`;
-      }).join('')}</div>`,
-  ).join('');
-  deckEl.classList.toggle('dead-mode', state.target.zone === 'dead');
+  const filled = cards(state.board).length;
+  boardLabelEl.textContent = `Стол · ${STREET_BY_COUNT[filled] || 'флоп'}`;
+  const n = state.dead.length;
+  const on = state.target.zone === 'dead' && picking ? ' on' : '';
+  deadEl.innerHTML = n
+    ? `<button class="k count${on}" data-zone="dead" data-index="-1" data-r="${n}" aria-label="Вышедшие карты: ${n}"></button>`
+    : `<button class="k e add${on}" data-zone="dead" data-index="-1" data-l="+" aria-label="Добавить вышедшую карту"></button>`;
+  dealt = null;
 }
 
 function renderControls(): void {
   appEl.dataset.mode = state.mode;
+  appEl.classList.toggle('picking', picking);
   for (const tab of tabsEl.querySelectorAll<HTMLButtonElement>('button')) {
     tab.setAttribute('aria-selected', String(tab.dataset.mode === state.mode));
   }
   opponentsEl.innerHTML = Array.from({ length: MAX_OPPONENTS }, (_, i) => {
     const n = i + 1;
-    return `<button class="${n === state.opponents ? 'on' : ''}" data-n="${n}">${n}</button>`;
+    return `<button class="${n === state.opponents ? 'on' : ''}" data-n="${n}" aria-pressed="${n === state.opponents}">${n}</button>`;
   }).join('');
   for (const button of styleEl.querySelectorAll<HTMLButtonElement>('button')) {
-    button.classList.toggle('on', button.dataset.style === state.style);
+    const on = button.dataset.style === state.style;
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
   }
 }
 
 function render(): void {
   renderControls();
   renderSlots();
-  renderDeck();
+  if (picking) renderPicker();
+}
+
+const CONFETTI = [
+  [-60, -30, -40, 2], [-20, -46, 30, 3], [30, -40, -20, 1], [80, -24, 50, 0],
+  [110, 10, -60, 2], [-70, 20, 40, 3], [60, 36, 20, 1], [-30, 44, -30, 0],
+]
+  .map(([x, y, r, s]) => `<i style="--x:${x}px;--y:${y}px;--r:${r}deg">${SUIT_GLYPH[s!]}</i>`)
+  .join('');
+
+const accuracy = (e: EquityResult, ms: number) =>
+  `${e.exact ? 'точно' : `±${(e.stdError * 100).toFixed(1)}`} · ${Math.max(1, Math.round(ms))} мс`;
+
+function outsView(outs: OutsResult | null): string {
+  if (!outs) return '';
+  const chance = (next: number, river: number) =>
+    outs.street === 'flop' ? `тёрн <b>${pct(next)}</b><br>ривер <b>${pct(river)}</b>` : `ривер <b>${pct(next)}</b>`;
+  const row = (count: number, name: string, list: Card[], odds: string) =>
+    `<li><div class="cnt"><b>${count}</b><em>${name}</em></div><span class="chips">${chips(list)}</span><small>${odds}</small></li>`;
+  const rows: string[] = [];
+  if (outs.count > 0) {
+    const name = outs.groups.length === 1 ? outs.groups[0]!.label : 'ауты';
+    rows.push(row(outs.count, name, outs.cards, chance(outs.nextCard, outs.byRiver)));
+  }
+  if (outs.pair) rows.push(row(outs.pair.count, 'пара', outs.pair.cards, chance(outs.pair.nextCard, outs.pair.byRiver)));
+  if (!rows.length) rows.push('<li class="quiet">Аутов на усиление нет</li>');
+  return `<ul class="outs">${rows.join('')}</ul>`;
+}
+
+function randomView(a: Analysis, ms: number): string {
+  const { equity, potOdds: odds } = a;
+  const v = verdictOf(a);
+  const tie = equity.tie >= 0.01 ? `<span>делёж ${pct(equity.tie, 0)}</span>` : '';
+  return `
+    <p class="sr">Эквити ${fmt(equity.equity)}%. ${v.word}.</p>
+    <div class="head" aria-hidden="true">
+      <div class="eq"><span class="n">${fmt(equity.equity)}</span><span class="u">%</span></div>
+      <div class="meta"><span>против <b>${a.query.opponents}</b></span><span>${styleLabel(a.query.style, a.query.opponents)}</span>${tie}<small>${accuracy(equity, ms)}</small></div>
+    </div>
+    <div class="plate ${v.tone}"><b>${v.word}</b><span>${v.lines.join('<br>')}</span></div>
+    <div class="meter" aria-hidden="true"><i style="width:${fmt(equity.equity)}%"></i>${odds ? `<s style="left:${fmt(odds.required)}%"></s>` : ''}</div>
+    ${outsView(a.outs)}
+    <div class="confetti" aria-hidden="true">${CONFETTI}</div>`;
+}
+
+function versusView(e: EquityResult, ms: number): string {
+  return `
+    <p class="sr">Моё эквити ${fmt(e.equity)}%.</p>
+    <div class="duel" aria-hidden="true">
+      <div><small>я</small><div class="eq"><span class="n">${fmt(e.equity)}</span><span class="u">%</span></div></div>
+      <div class="rival"><small>соперник</small><div class="eq"><span>${fmt(1 - e.equity)}</span><span class="u">%</span></div></div>
+    </div>
+    <div class="meter" aria-hidden="true"><i style="width:${fmt(e.equity)}%"></i></div>
+    <div class="plate nb"><b>${e.equity >= 0.5 ? 'Впереди' : 'Позади'}</b><span>выигрыш ${pct(e.win)}${e.tie >= 0.001 ? ` · делёж ${pct(e.tie)}` : ''}<br>${accuracy(e, ms)}</span></div>`;
+}
+
+let countToken = 0;
+
+function countTo(el: HTMLElement, from: number | null, to: number): void {
+  const token = ++countToken;
+  if (from === null || reduceMotion.matches || Math.abs(from - to) < 0.0005) {
+    el.textContent = fmt(to);
+    return;
+  }
+  const start = performance.now();
+  const step = (now: number) => {
+    if (token !== countToken) return;
+    const p = Math.min(1, (now - start) / 600);
+    el.textContent = fmt(from + (to - from) * (1 - (1 - p) ** 3));
+    if (p < 1) requestAnimationFrame(step);
+  };
+  el.textContent = fmt(from);
+  requestAnimationFrame(step);
 }
 
 function renderResult(message?: string): void {
   resultEl.classList.remove('pending');
-  if (message) {
-    resultEl.innerHTML = `<p class="placeholder">${message}</p>`;
+  if (message || !last || last.kind === 'error') {
+    const text = message ?? (last?.kind === 'error' ? last.message : '');
+    if (!text) return;
+    resultEl.innerHTML = `<p class="placeholder">${text}</p>`;
+    shown = { value: null, tone: '', strong: false };
     return;
   }
-  if (!last) return;
-  if (last.kind === 'error') {
-    resultEl.innerHTML = `<p class="placeholder">${last.message}</p>`;
-    return;
-  }
+
+  const equity = last.kind === 'random' ? last.analysis.equity.equity : last.equity.equity;
   resultEl.innerHTML = last.kind === 'random' ? randomView(last.analysis, last.ms) : versusView(last.equity, last.ms);
-}
+  countTo(resultEl.querySelector<HTMLElement>('.eq .n')!, shown.value, equity);
 
-const foot = (equity: EquityResult, ms: number) =>
-  `<p class="foot">${equity.exact ? 'точный перебор' : `±${(equity.stdError * 100).toFixed(1)} п.п.`} · ${Math.max(1, Math.round(ms))} мс</p>`;
-
-function randomView(a: Analysis, ms: number): string {
-  const { equity, outs, potOdds: odds } = a;
-  const value = equity.equity;
-  const lines: string[] = [];
-
-  if (outs) {
-    const chance = (next: number, river: number) =>
-      outs.street === 'flop' ? `тёрн ${pct(next)} · к риверу ${pct(river)}` : `ривер ${pct(next)}`;
-    if (outs.count > 0) {
-      const groups = outs.groups.map((g) => (outs.groups.length > 1 ? `${g.label} ${g.cards.length}` : g.label)).join(', ');
-      lines.push(`<li><b>Ауты ${outs.count}</b> <span>${groups}</span><em>${chance(outs.nextCard, outs.byRiver)}</em></li>`);
+  const v = last.kind === 'random' ? verdictOf(last.analysis) : null;
+  const tone = v?.tone ?? 'nb';
+  if (tone !== shown.tone) {
+    resultEl.querySelector('.plate')?.classList.add('pop');
+    if (shown.tone) {
+      haptic.verdict(tone);
+      sound.verdict(tone);
     }
-    if (outs.pair) {
-      const groups = outs.pair.groups.map((g) => g.label).join(', ');
-      lines.push(`<li><b>На пару ${outs.pair.count}</b> <span>${groups}</span><em>${chance(outs.pair.nextCard, outs.pair.byRiver)}</em></li>`);
-    }
-    if (outs.count === 0 && !outs.pair) lines.push('<li class="quiet">Аутов на усиление нет</li>');
   }
-
-  const marker = odds ? `<span class="need" style="left:${(odds.required * 100).toFixed(1)}%"></span>` : '';
-  const verdict = odds ? (Math.abs(odds.margin) < 0.02 ? 'edge' : odds.profitable ? 'good' : 'bad') : '';
-
-  return `
-    <div class="headline">
-      <div class="equity"><span class="num">${(value * 100).toFixed(1)}</span><span class="unit">%</span></div>
-      <div class="meta">
-        <span>эквити против ${a.query.opponents} (${styleLabel(a.query.style, a.query.opponents)})</span>
-        ${equity.tie >= 0.01 ? `<span>делёж ${pct(equity.tie, 0)}</span>` : ''}
-      </div>
-    </div>
-    <div class="bar"><span class="fill" style="width:${(value * 100).toFixed(1)}%"></span>${marker}</div>
-    ${lines.length ? `<ul class="outs">${lines.join('')}</ul>` : ''}
-    ${odds ? `<p class="odds ${verdict}">Нужно ${pct(odds.required)} · ${a.hint[0]!.toLowerCase()}${a.hint.slice(1)}</p>` : `<p class="hint">${a.hint}</p>`}
-    ${foot(equity, ms)}`;
+  const strong = v?.strong ?? false;
+  if (strong && !shown.strong) {
+    resultEl.classList.remove('burst');
+    void resultEl.offsetWidth;
+    resultEl.classList.add('burst');
+    sound.strong();
+  }
+  shown = { value: equity, tone, strong };
 }
 
-function versusView(e: EquityResult, ms: number): string {
-  const mine = e.equity;
-  const theirs = 1 - mine;
-  const lose = 1 - e.win - e.tie;
-  return `
-    <div class="duel">
-      <div class="equity"><span class="num">${(mine * 100).toFixed(1)}</span><span class="unit">%</span><small>я</small></div>
-      <div class="equity rival"><small>соперник</small><span class="num">${(theirs * 100).toFixed(1)}</span><span class="unit">%</span></div>
-    </div>
-    <div class="bar split"><span class="fill" style="width:${(mine * 100).toFixed(1)}%"></span></div>
-    <p class="hint">Выигрыш ${pct(e.win)} · проигрыш ${pct(lose)}${e.tie >= 0.001 ? ` · делёж ${pct(e.tie)}` : ''}</p>
-    ${foot(e, ms)}`;
+/* ---------- history ---------- */
+
+function remember(): void {
+  if (!last || last.kind === 'error') return;
+  let equity: number;
+  let tone: Tone = 'nb';
+  let word: string;
+  if (last.kind === 'random') {
+    const v = verdictOf(last.analysis);
+    equity = last.analysis.equity.equity;
+    tone = v.tone;
+    word = shortWord(v.word);
+  } else {
+    equity = last.equity.equity;
+    word = equity >= 0.5 ? 'Впереди' : 'Позади';
+  }
+  history = upsert(history, {
+    id: handId,
+    at: Date.now(),
+    mode: state.mode,
+    hero: cards(state.hero),
+    villain: versus() ? cards(state.villain) : [],
+    board: cards(state.board),
+    dead: [...state.dead],
+    opponents: state.opponents,
+    style: state.style,
+    pot: potEl.value.trim(),
+    bet: betEl.value.trim(),
+    equity,
+    tone,
+    word,
+  });
+  write(HISTORY_KEY, JSON.stringify(history));
+  if (!historyEl.hidden) renderHistory();
 }
 
-function order(): Target[] {
-  const zones: Zone[] = versus() ? ['hero', 'villain', 'board'] : ['hero', 'board'];
-  return zones.flatMap((zone) => (zone === 'board' ? [0, 1, 2, 3, 4] : [0, 1]).map((index) => ({ zone, index })));
+const time = (at: number) => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+function renderHistory(): void {
+  if (!history.length) {
+    historyListEl.innerHTML = '<li class="empty">Пока пусто. Раздачи появятся здесь, как только посчитается первая.</li>';
+    return;
+  }
+  historyListEl.innerHTML = history
+    .map((e) => {
+      const who = e.mode === 'versus' ? 'рука против руки' : `×${e.opponents} ${styleLabel(e.style, e.opponents)}`;
+      const money = e.mode === 'random' && e.pot && e.bet ? `${e.pot} / ${e.bet}` : STREET_BY_COUNT[e.board.length] || 'флоп';
+      const now = e.id === handId;
+      const groups = [e.hero, e.villain, e.board].filter((g) => g.length).map((g) => chips(g));
+      return `<li><button type="button" class="${now ? 'now' : ''}" data-id="${e.id}">
+        <span class="chips">${groups.join('<i class="sep"></i>')}</span>
+        <p class="hm">${now ? 'сейчас' : time(e.at)} · ${who} · ${money}</p>
+        <span class="he"><b>${fmt(e.equity)}%</b><span class="vd ${e.tone}">${e.word}</span></span>
+      </button></li>`;
+    })
+    .join('');
 }
 
-function nextEmpty(): Target {
-  return order().find(({ zone, index }) => (state[zone] as (Card | null)[])[index] === null) ?? { zone: 'board', index: 4 };
+function restore(entry: Entry): void {
+  state.mode = entry.mode;
+  state.hero = [entry.hero[0] ?? null, entry.hero[1] ?? null];
+  state.villain = [entry.villain[0] ?? null, entry.villain[1] ?? null];
+  state.board = [0, 1, 2, 3, 4].map((i) => entry.board[i] ?? null);
+  state.dead = [...entry.dead];
+  state.opponents = entry.opponents;
+  if (entry.style !== 'any') state.style = entry.style;
+  potEl.value = entry.pot;
+  betEl.value = entry.bet;
+  handId = entry.id;
+  state.target = nextEmpty();
+  shown = { value: shown.value, tone: '', strong: true };
+}
+
+/* ---------- overlays ---------- */
+
+function syncBackButton(): void {
+  if (!tgAtLeast('6.1')) return;
+  if (picking || !historyEl.hidden) tg!.BackButton?.show();
+  else tg!.BackButton?.hide();
+}
+
+function openPicker(target: Target): void {
+  if (target.zone === 'board' && slotCard(target) === null) {
+    const gap = state.board.indexOf(null);
+    if (gap !== -1 && gap < target.index) target = { zone: 'board', index: gap };
+  }
+  state.target = target;
+  picking = true;
+  pickRank = null;
+  pickerEl.hidden = false;
+  render();
+  syncBackButton();
+}
+
+function closePicker(): void {
+  if (!picking) return;
+  picking = false;
+  pickRank = null;
+  pickerEl.hidden = true;
+  state.target = nextEmpty();
+  render();
+  syncBackButton();
+}
+
+function openHistory(): void {
+  if (picking) closePicker();
+  renderHistory();
+  historyEl.hidden = false;
+  historyEl.scrollTop = 0;
+  syncBackButton();
+}
+
+function closeHistory(): void {
+  historyEl.hidden = true;
+  syncBackButton();
+}
+
+/* ---------- picker ---------- */
+
+/** Out cards for the next board card, with the name of the hand each one makes. */
+function pickerOuts(): Map<Card, string> {
+  const map = new Map<Card, string>();
+  const { zone, index } = state.target;
+  const board = cards(state.board);
+  if (zone !== 'board' || (index !== 3 && index !== 4) || board.length !== index) return map;
+  if (state.hero.some((c) => c === null)) return map;
+  const removed = [...state.dead, ...(versus() ? cards(state.villain) : [])];
+  const outs = findOuts(cards(state.hero), board, removed);
+  if (!outs) return map;
+  for (const g of outs.groups) for (const c of g.cards) map.set(c, g.label);
+  for (const c of outs.pair?.cards ?? []) if (!map.has(c)) map.set(c, 'пара');
+  return map;
+}
+
+function pickerTitle(t: Target): string {
+  if (t.zone === 'dead') return 'Вышли';
+  if (t.zone === 'board') return STREET_NAMES[t.index]![0]!.toUpperCase() + STREET_NAMES[t.index]!.slice(1);
+  return `${t.zone === 'hero' ? 'Моя' : 'Соперника'} · ${t.index + 1}-я карта`;
+}
+
+function renderPicker(): void {
+  const t = state.target;
+  const own = slotCard(t);
+  const taken = used();
+  if (own !== null) taken.delete(own);
+  const outs = pickerOuts();
+
+  pickerTitleEl.textContent = pickerTitle(t);
+  pickerNoteEl.innerHTML =
+    t.zone === 'dead'
+      ? 'карты, которых точно нет в колоде'
+      : outs.size
+        ? '<i></i>есть ауты · масть с аутом жёлтая'
+        : 'сначала ранг, потом масть';
+
+  deadListEl.innerHTML =
+    t.zone === 'dead'
+      ? state.dead.map((c) => `<button type="button" data-remove="${c}" aria-label="Вернуть ${cardLabel(c)} в колоду">${chip(c)}✕</button>`).join('')
+      : '';
+
+  const rankButtons = Array.from({ length: 13 }, (_, k) => {
+    const r = 12 - k;
+    const free = [0, 1, 2, 3].filter((s) => !taken.has(card(r, s)));
+    const hasOut = free.some((s) => outs.has(card(r, s)));
+    const cls = [hasOut ? 'o' : '', pickRank === r ? 'on' : ''].join(' ').trim();
+    return `<button type="button" class="${cls}" data-rank="${r}" ${free.length ? '' : 'disabled'} aria-pressed="${pickRank === r}">${rankLabel(r)}</button>`;
+  });
+  const wide =
+    t.zone !== 'dead' && own !== null
+      ? '<button type="button" class="wide" data-act="clear">Убрать карту</button>'
+      : '<button type="button" class="wide" data-act="done">Готово</button>';
+  ranksEl.innerHTML = rankButtons.join('') + wide;
+
+  suitsEl.innerHTML = PICKER_SUITS.map((s) => {
+    const c = pickRank === null ? null : card(pickRank, s);
+    const disabled = c === null || taken.has(c);
+    const out = c !== null && !disabled ? outs.get(c) : undefined;
+    const cls = [s === 1 || s === 2 ? 'red' : '', out ? 'o' : ''].join(' ').trim();
+    return `<button type="button" class="${cls}" data-suit="${s}" ${disabled ? 'disabled' : ''} aria-label="${SUIT_NAME[s]}">${SUIT_GLYPH[s]}${out ? `<em>${out}</em>` : ''}</button>`;
+  }).join('');
 }
 
 function place(c: Card): void {
-  const { zone, index } = state.target;
-  if (zone === 'dead') state.dead.push(c);
-  else {
-    state[zone][index] = c;
-    state.target = nextEmpty();
+  const t = state.target;
+  pickRank = null;
+  haptic.tap();
+  sound.card();
+  if (t.zone === 'dead') {
+    state.dead.push(c);
+    render();
+    recalc();
+    return;
   }
-  tg?.HapticFeedback?.selectionChanged();
+  const wasEmpty = state[t.zone][t.index] === null;
+  state[t.zone][t.index] = c;
+  dealt = { ...t };
+  const next = firstEmpty();
+  if (!wasEmpty || !next || segment(next) !== segment(t)) {
+    picking = false;
+    pickerEl.hidden = true;
+    state.target = next ?? { zone: 'board', index: 4 };
+    syncBackButton();
+  } else {
+    state.target = next;
+  }
+  render();
+  recalc();
 }
 
-function switchMode(mode: Mode): void {
-  if (mode === state.mode) return;
-  state.mode = mode;
+ranksEl.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+  if (!button || button.disabled) return;
+  if (button.dataset.act === 'done') return closePicker();
+  if (button.dataset.act === 'clear') {
+    const t = state.target;
+    if (t.zone !== 'dead') state[t.zone][t.index] = null;
+    pickRank = null;
+    haptic.tap();
+    render();
+    recalc();
+    return;
+  }
+  pickRank = Number(button.dataset.rank);
+  haptic.select();
+  renderPicker();
+});
+
+suitsEl.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-suit]');
+  if (!button || button.disabled || pickRank === null) return;
+  place(card(pickRank, Number(button.dataset.suit)));
+});
+
+deadListEl.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-remove]');
+  if (!button) return;
+  const c = Number(button.dataset.remove);
+  state.dead = state.dead.filter((d) => d !== c);
+  haptic.tap();
+  render();
+  recalc();
+});
+
+pickerEl.addEventListener('click', (event) => {
+  if ((event.target as HTMLElement).closest('[data-close]')) closePicker();
+});
+
+/* ---------- table, swipe, new hand ---------- */
+
+let swiped = false;
+let swipeStart: { x: number; y: number; id: number } | null = null;
+
+function newHand(): void {
+  if (!reduceMotion.matches) {
+    const rect = tableEl.getBoundingClientRect();
+    const ghost = tableEl.cloneNode(true) as HTMLElement;
+    ghost.removeAttribute('id');
+    ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    ghost.classList.add('ghost');
+    Object.assign(ghost.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px` });
+    document.body.append(ghost);
+    ghost.addEventListener('animationend', () => ghost.remove());
+    setTimeout(() => ghost.remove(), 600);
+  }
+  state.hero = [null, null];
+  state.villain = [null, null];
+  state.board = [null, null, null, null, null];
+  state.dead = [];
+  potEl.value = '';
+  betEl.value = '';
+  handId = newId();
+  haptic.tap('medium');
+  recalc();
+  openPicker({ zone: 'hero', index: 0 });
+}
+
+for (const area of [tableEl, resultEl]) {
+  area.addEventListener('pointerdown', (event) => {
+    swipeStart = { x: event.clientX, y: event.clientY, id: event.pointerId };
+  });
+  area.addEventListener('pointerup', (event) => {
+    if (!swipeStart || swipeStart.id !== event.pointerId) return;
+    const dx = event.clientX - swipeStart.x;
+    const dy = event.clientY - swipeStart.y;
+    swipeStart = null;
+    if (dx < -70 && Math.abs(dy) < Math.abs(dx) / 2) {
+      swiped = true;
+      setTimeout(() => (swiped = false), 0);
+      newHand();
+    }
+  });
+  area.addEventListener('pointercancel', () => (swipeStart = null));
+}
+
+tableEl.addEventListener(
+  'click',
+  (event) => {
+    if (swiped) {
+      event.stopPropagation();
+      return;
+    }
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-zone]');
+    if (!button) return;
+    haptic.select();
+    openPicker({ zone: button.dataset.zone as Zone, index: Number(button.dataset.index) });
+  },
+  true,
+);
+
+tabsEl.addEventListener('click', (event) => {
+  const tab = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
+  if (!tab || tab.dataset.mode === state.mode) return;
+  state.mode = tab.dataset.mode as Mode;
   if (versus()) {
     const taken = new Set([...state.hero, ...state.board, ...state.dead]);
     state.villain = state.villain.map((c) => (c !== null && taken.has(c) ? null : c));
   }
   state.target = nextEmpty();
-  tg?.HapticFeedback?.selectionChanged();
-}
-
-tabsEl.addEventListener('click', (event) => {
-  const tab = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
-  if (!tab) return;
-  switchMode(tab.dataset.mode as Mode);
-  render();
-  recalc();
-});
-
-deckEl.addEventListener('click', (event) => {
-  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-card]');
-  if (!button || button.disabled) return;
-  place(Number(button.dataset.card));
-  render();
-  recalc();
-});
-
-document.querySelector('.table')!.addEventListener('click', (event) => {
-  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-zone]');
-  if (!button) return;
-  const zone = button.dataset.zone as Zone;
-  const index = Number(button.dataset.index);
-
-  if (zone === 'dead') {
-    if (index === -1) state.target = state.target.zone === 'dead' ? nextEmpty() : { zone: 'dead', index: -1 };
-    else state.dead.splice(index, 1);
-  } else {
-    state[zone][index] = null;
-    state.target = { zone, index };
-  }
-  tg?.HapticFeedback?.impactOccurred('light');
+  haptic.select();
   render();
   recalc();
 });
@@ -337,7 +754,8 @@ opponentsEl.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-n]');
   if (!button) return;
   state.opponents = Number(button.dataset.n);
-  tg?.HapticFeedback?.selectionChanged();
+  write(OPPONENTS_KEY, String(state.opponents));
+  haptic.select();
   renderControls();
   recalc();
 });
@@ -346,28 +764,50 @@ styleEl.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-style]');
   if (!button) return;
   state.style = button.dataset.style as Style;
-  try {
-    localStorage.setItem(STYLE_KEY, state.style);
-  } catch {}
-  tg?.HapticFeedback?.selectionChanged();
+  write(STYLE_KEY, state.style);
+  haptic.select();
   renderControls();
   recalc();
 });
 
 for (const input of [potEl, betEl]) input.addEventListener('input', recalc);
 
-$('reset').addEventListener('click', () => {
-  state.hero = [null, null];
-  state.villain = [null, null];
-  state.board = [null, null, null, null, null];
-  state.dead = [];
-  state.target = { zone: 'hero', index: 0 };
-  potEl.value = '';
-  betEl.value = '';
-  tg?.HapticFeedback?.impactOccurred('medium');
+$('reset').addEventListener('click', newHand);
+
+soundEl.addEventListener('click', () => {
+  soundOn = !soundOn;
+  write(SOUND_KEY, soundOn ? '1' : '0');
+  haptic.select();
+  renderSound();
+  sound.card();
+});
+
+$('open-history').addEventListener('click', () => {
+  haptic.select();
+  openHistory();
+});
+$('close-history').addEventListener('click', closeHistory);
+$('clear-history').addEventListener('click', () => {
+  history = [];
+  write(HISTORY_KEY, '[]');
+  haptic.tap();
+  renderHistory();
+});
+
+historyListEl.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-id]');
+  const entry = button && history.find((e) => e.id === button.dataset.id);
+  if (!entry) return;
+  haptic.tap();
+  restore(entry);
+  closeHistory();
   render();
   recalc();
 });
 
+if (tgAtLeast('6.1')) tg!.BackButton?.onClick(() => (picking ? closePicker() : closeHistory()));
+
+renderSound();
 render();
 recalc();
+openPicker(nextEmpty());

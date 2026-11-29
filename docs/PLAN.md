@@ -17,7 +17,7 @@ Only Sergey uses it. No real money features, no poker-site integration, no scree
 1. Done (PR #1): engine + tests against known equities, dead cards, top-pair outs.
 2. Done (PR #1, #2): Telegram Mini App on GitHub Pages (`rq3m.github.io/poker-odds`), «Против случайных» and «Рука против руки» tabs.
 3. Opponent style: тайт / обычный / луз switch (default обычный, `любые` keeps any two cards); villains drawn from preflop ranges (top 15 / 30 / 55% by equity vs a random hand). Tested like the engine.
-4. Input and redesign, after 2–3 design concepts approved by Sergey:
+4. Done: input and redesign in concept «Стикер» (picked from three in `design/concepts/`):
    - rank-then-suit card picker, haptic feedback on every tap, swipe = new hand (opponents kept);
    - outs highlighted in the deck; history of recent hands;
    - colored verdict plate: green «Колл», yellow «На грани», red «Фолд»;

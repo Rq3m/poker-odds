@@ -1,0 +1,930 @@
+<title>Редизайн «Шансов»</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=Nunito:wght@600;700;800;900&family=Tektur:wght@500;600;700;800&family=Unbounded:wght@600;700;800&display=swap">
+<style>
+/* Page: three phone columns side by side, each concept owns its tokens and both themes. */
+:root {
+  --pg-bg: #F5F5F8;
+  --pg-fg: #18171F;
+  --pg-mute: #686775;
+  --pg-line: #E1E0E9;
+  --pg-card: #FFFFFF;
+  --pg-red: #D7263D;
+  --pg-sel: #18171F;
+  --pg-sel-ink: #FFFFFF;
+  --ff-page: 'Golos Text', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --pg-bg: #0F0F14; --pg-fg: #ECEBF2; --pg-mute: #9A99A8; --pg-line: #272630; --pg-card: #18181F;
+    --pg-red: #FF5C70; --pg-sel: #ECEBF2; --pg-sel-ink: #0F0F14; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --pg-bg: #0F0F14; --pg-fg: #ECEBF2; --pg-mute: #9A99A8; --pg-line: #272630; --pg-card: #18181F;
+  --pg-red: #FF5C70; --pg-sel: #ECEBF2; --pg-sel-ink: #0F0F14; color-scheme: dark;
+}
+
+body {
+  background: var(--pg-bg);
+  color: var(--pg-fg);
+  font: 15px/1.5 var(--ff-page);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 64px;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 40px; }
+.top { display: flex; flex-wrap: wrap; gap: 20px 32px; align-items: flex-end; justify-content: space-between; }
+.top > div { min-width: 0; max-width: 680px; }
+.eyebrow { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--pg-mute); }
+h1 { margin: 0 0 10px; font-size: clamp(28px, 4vw, 40px); line-height: 1.1; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
+.lede { margin: 0; color: var(--pg-mute); max-width: 62ch; }
+.r { color: var(--pg-red); }
+.theme { display: inline-flex; border: 1px solid var(--pg-line); border-radius: 999px; padding: 3px; background: var(--pg-card); }
+.theme button { font: 600 13px/1 var(--ff-page); color: var(--pg-mute); background: none; border: 0; border-radius: 999px; padding: 9px 14px; cursor: pointer; }
+.theme button[aria-pressed="true"] { background: var(--pg-sel); color: var(--pg-sel-ink); }
+.theme button:focus-visible, .replay:focus-visible { outline: 2px solid var(--pg-fg); outline-offset: 2px; }
+
+.common { background: var(--pg-card); border: 1px solid var(--pg-line); border-radius: 16px; padding: 20px 24px; }
+.common h2 { margin: 0 0 12px; font-size: 16px; font-weight: 700; }
+.common ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px 32px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.common li { position: relative; padding-left: 16px; font-size: 14px; color: var(--pg-mute); min-width: 0; }
+.common li::before { content: ""; position: absolute; left: 0; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--pg-fg); }
+.common b { color: var(--pg-fg); font-weight: 600; }
+
+.grid { display: grid; gap: 56px 32px; }
+.concept { display: grid; row-gap: 24px; width: 100%; max-width: 375px; margin: 0 auto; min-width: 0; }
+@media (min-width: 1000px) {
+  .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(4, auto); }
+  .concept { grid-row: span 4; grid-template-rows: subgrid; }
+}
+.chead { display: grid; gap: 8px; align-content: start; }
+.chead .letter { margin: 0; font: 700 12px/1 var(--ff-page); letter-spacing: .1em; text-transform: uppercase; color: var(--pg-mute); }
+.chead h2 { margin: 0; font-size: 26px; line-height: 1.1; letter-spacing: -.01em; }
+.chead .pitch { margin: 0; font-weight: 600; }
+.chead .desc { margin: 0; color: var(--pg-mute); font-size: 14px; }
+.replay { justify-self: start; margin-top: 4px; font: 600 13px/1 var(--ff-page); color: var(--pg-fg); background: var(--pg-card); border: 1px solid var(--pg-line); border-radius: 999px; padding: 10px 16px; cursor: pointer; }
+.replay:hover { border-color: var(--pg-mute); }
+figure { margin: 0; display: grid; gap: 10px; align-content: start; min-width: 0; }
+figcaption { font-size: 13px; font-weight: 600; color: var(--pg-mute); }
+.fit { width: 100%; }
+
+/* ---------- shared phone + card mechanics ---------- */
+.phone {
+  zoom: var(--z, 1);
+  position: relative; width: 375px; height: 740px; overflow: hidden;
+  border-radius: 30px; background: var(--bg); color: var(--ink);
+  box-shadow: 0 0 0 1px var(--pg-line), 0 24px 48px -28px rgb(0 0 0 / .45);
+  font-family: var(--ff-b);
+}
+.phone * { box-sizing: border-box; }
+.phone p, .phone ul, .phone ol { margin: 0; padding: 0; list-style: none; }
+.phone svg { width: 20px; height: 20px; display: block; }
+.scr { position: absolute; inset: 0; padding: 12px 16px; display: flex; flex-direction: column; }
+.phone .k { position: relative; display: block; flex: none; width: var(--kw); height: var(--kh); border-radius: var(--kr); background: var(--paper); color: var(--black); }
+.phone .k.h, .phone .k.d { color: var(--red); }
+.phone .k::before { content: attr(data-r); position: absolute; left: var(--kp); top: var(--kp); font: var(--kf); letter-spacing: -.05em; }
+.phone .k::after { position: absolute; right: var(--kp); bottom: calc(var(--kp) - 3px); font-size: calc(var(--kh) * .42); line-height: 1; }
+.phone .k.h::after { content: "\2665\FE0E"; }
+.phone .k.d::after { content: "\2666\FE0E"; }
+.phone .k.c::after { content: "\2663\FE0E"; }
+.phone .k.s::after { content: "\2660\FE0E"; }
+.phone .k.e { background: transparent; color: var(--mute); }
+.phone .k.e::before { content: attr(data-l); inset: 0; display: grid; place-items: center; font: 600 11px/1 var(--ff-b); letter-spacing: 0; }
+.phone .k.e::after { content: none; }
+.phone .k.m { --kw: 18px; --kh: 24px; --kr: 4px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; }
+.phone .k.m::before, .phone .k.m::after { position: static; line-height: 1; }
+.phone .k.m::before { font: 800 10px/1 var(--ff-d); letter-spacing: -.08em; }
+.phone .k.m::after { font-size: 9px; margin-top: 1px; }
+.phone .chips { display: flex; gap: 2px; flex-wrap: wrap; }
+.phone .sep { width: 6px; flex: none; }
+.cards { display: flex; gap: 8px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .phone *, .phone *::before, .phone *::after { animation: none !important; transition: none !important; }
+}
+
+/* =================== A · Стикер =================== */
+.cA {
+  --bg: #DCF2E8; --surf: #FFFFFF; --ink: #1E1A3C; --mute: #5D5979; --line: #1E1A3C;
+  --acc: #7B5BFF; --acc-ink: #FFFFFF; --sun: #FFD33D; --go: #24BA70; --edge: #FFC21A; --no: #FF5757;
+  --plate-ink: #1E1A3C; --paper: #FFFFFF; --red: #DD2440; --black: #1A1733; --scrim: rgb(30 26 60 / .28);
+  --ff-d: 'Unbounded', 'Arial Black', sans-serif; --ff-b: 'Manrope', system-ui, sans-serif;
+  --kw: 54px; --kh: 74px; --kr: 10px; --kp: 6px; --kf: 800 23px/1 var(--ff-d);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cA {
+    --bg: #16142B; --surf: #27234C; --ink: #F3F0FF; --mute: #AAA5D0; --line: #06050F;
+    --acc: #9A82FF; --paper: #F8F6FF; --scrim: rgb(0 0 0 / .45);
+  }
+}
+:root[data-theme="dark"] .cA {
+  --bg: #16142B; --surf: #27234C; --ink: #F3F0FF; --mute: #AAA5D0; --line: #06050F;
+  --acc: #9A82FF; --paper: #F8F6FF; --scrim: rgb(0 0 0 / .45);
+}
+.cA .scr { gap: 10px; }
+.cA .bar { display: flex; gap: 8px; align-items: center; }
+.cA .tabs { flex: 1; display: flex; background: var(--surf); border: 2.5px solid var(--line); border-radius: 999px; padding: 3px; box-shadow: 3px 3px 0 var(--line); }
+.cA .tabs b { flex: 1; text-align: center; font: 700 12px/30px var(--ff-b); border-radius: 999px; color: var(--mute); white-space: nowrap; }
+.cA .tabs b.on { background: var(--ink); color: var(--surf); }
+.cA .ib { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border: 2.5px solid var(--line); border-radius: 50%; background: var(--surf); box-shadow: 3px 3px 0 var(--line); color: var(--ink); }
+.cA .res { position: relative; background: var(--surf); border: 2.5px solid var(--line); border-radius: 22px; box-shadow: 4px 5px 0 var(--line); padding: 12px 14px 14px; display: grid; gap: 10px; }
+.cA .head { display: flex; justify-content: space-between; align-items: flex-start; }
+.cA .eq { display: flex; align-items: flex-start; font-family: var(--ff-d); font-weight: 800; line-height: .9; letter-spacing: -.05em; }
+.cA .eq .n { font-size: 62px; font-variant-numeric: tabular-nums; }
+.cA .eq .u { font-size: 28px; margin: 3px 0 0 3px; }
+.cA .meta { display: grid; justify-items: end; gap: 1px; padding-top: 3px; font: 600 12px/1.3 var(--ff-b); color: var(--mute); }
+.cA .meta b { color: var(--ink); font-weight: 800; }
+.cA .plate { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 2.5px solid var(--line); border-radius: 14px; color: var(--plate-ink); transform: rotate(-1.2deg); box-shadow: 3px 3px 0 var(--line); }
+.cA .plate b { font: 800 20px/1 var(--ff-d); text-transform: uppercase; letter-spacing: .02em; }
+.cA .plate span { font: 700 12px/1.2 var(--ff-b); text-align: right; }
+.cA .go { background: var(--go); } .cA .edge { background: var(--edge); } .cA .no { background: var(--no); } .cA .nb { background: var(--bg); color: var(--ink); }
+.cA .meter { position: relative; height: 12px; border: 2.5px solid var(--line); border-radius: 99px; background: var(--bg); }
+.cA .meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--acc); border-radius: 99px; }
+.cA .meter s { position: absolute; top: -7px; bottom: -7px; width: 3px; margin-left: -1.5px; background: var(--line); border-radius: 2px; }
+.cA .outs { display: grid; gap: 6px; }
+.cA .outs li { display: grid; grid-template-columns: 40px 1fr auto; gap: 8px; align-items: center; }
+.cA .cnt { display: grid; line-height: 1; gap: 2px; }
+.cA .cnt b { font: 800 18px/1 var(--ff-d); }
+.cA .cnt em { font: 700 10px/1 var(--ff-b); font-style: normal; color: var(--mute); }
+.cA .outs .chips { background: var(--sun); border: 2px solid var(--line); border-radius: 8px; padding: 2px; justify-self: start; }
+.cA .outs .k.m { border: 1.5px solid var(--line); }
+.cA .outs small { font: 600 11px/1.3 var(--ff-b); color: var(--mute); text-align: right; font-variant-numeric: tabular-nums; }
+.cA .outs small b { color: var(--ink); font-weight: 800; }
+.cA .table { display: grid; gap: 8px; position: relative; }
+.cA .lbl { font: 800 10px/1 var(--ff-b); letter-spacing: .1em; text-transform: uppercase; color: var(--mute); margin-bottom: 5px; }
+.cA .row2 { display: flex; justify-content: space-between; align-items: flex-end; }
+.cA .k { border: 2.5px solid var(--line); box-shadow: 3px 3px 0 var(--line); }
+.cA .k.e { border-style: dashed; box-shadow: none; border-color: var(--mute); }
+.cA .k.e.on { border-style: solid; border-color: var(--acc); color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--acc) 22%, transparent); }
+.cA .k.add::before { font: 800 22px/1 var(--ff-d); }
+.cA .grp.end { text-align: right; }
+.cA .seg { display: flex; gap: 5px; }
+.cA .seg b { flex: 1; height: 38px; display: grid; place-items: center; border: 2.5px solid var(--line); border-radius: 12px; background: var(--surf); font: 800 15px/1 var(--ff-d); box-shadow: 2px 2px 0 var(--line); }
+.cA .seg b.on { background: var(--acc); color: var(--acc-ink); box-shadow: 3px 3px 0 var(--line); transform: translate(-1px, -1px); }
+.cA .seg.txt b { font: 800 13px/1 var(--ff-b); }
+.cA .money { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cA .fld { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 12px; border: 2.5px solid var(--line); border-radius: 12px; background: var(--surf); }
+.cA .fld span { font: 700 12px/1 var(--ff-b); color: var(--mute); }
+.cA .fld b { font: 800 18px/1 var(--ff-d); }
+.cA .swipe { margin-top: auto; text-align: center; font: 600 11px/1.3 var(--ff-b); color: var(--mute); }
+.cA .confetti { position: absolute; left: 70px; top: 40px; width: 0; height: 0; pointer-events: none; }
+.cA .confetti i { position: absolute; font-style: normal; font-size: 18px; opacity: 0; color: var(--red); }
+.cA .confetti i:nth-child(even) { color: var(--black); }
+/* picker */
+.cA .scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 1; }
+.cA .lift { position: relative; z-index: 2; }
+.cA .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; background: var(--surf); border-top: 2.5px solid var(--line); border-radius: 28px 28px 0 0; padding: 8px 16px 18px; display: grid; gap: 12px; box-shadow: 0 -4px 0 var(--line); }
+.cA .grab { justify-self: center; width: 44px; height: 5px; border-radius: 9px; background: var(--mute); opacity: .5; }
+.cA .shh { display: flex; align-items: center; justify-content: space-between; }
+.cA .shh b { display: block; font: 800 20px/1.1 var(--ff-d); }
+.cA .shh span { font: 600 12px/1.3 var(--ff-b); color: var(--mute); }
+.cA .shh span i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--sun); border: 1.5px solid var(--line); vertical-align: -1px; margin-right: 3px; }
+.cA .ib.sm { width: 36px; height: 36px; box-shadow: 2px 2px 0 var(--line); }
+.cA .ranks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.cA .ranks b { position: relative; height: 46px; display: grid; place-items: center; border: 2.5px solid var(--line); border-radius: 12px; background: var(--surf); box-shadow: 2px 2px 0 var(--line); font: 800 20px/1 var(--ff-d); letter-spacing: -.04em; }
+.cA .ranks b.o::after { content: ""; position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--sun); border: 1.5px solid var(--line); }
+.cA .ranks b.on { background: var(--acc); color: var(--acc-ink); box-shadow: 3px 3px 0 var(--line); transform: translate(-1px, -1px); }
+.cA .ranks b.wide { grid-column: span 2; font: 800 13px/1 var(--ff-b); letter-spacing: 0; color: var(--mute); }
+.cA .suits { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.cA .suits b { position: relative; height: 58px; display: grid; place-items: center; border: 2.5px solid var(--line); border-radius: 14px; background: var(--paper); color: var(--black); box-shadow: 3px 3px 0 var(--line); font-size: 30px; line-height: 1; }
+.cA .suits b.red { color: var(--red); }
+.cA .suits b.o { background: var(--sun); }
+.cA .suits b em { position: absolute; bottom: -9px; left: 50%; transform: translateX(-50%); font: 800 9px/1 var(--ff-b); font-style: normal; letter-spacing: .06em; text-transform: uppercase; color: var(--plate-ink); background: var(--paper); border: 1.5px solid var(--line); border-radius: 99px; padding: 2px 6px; white-space: nowrap; }
+/* history */
+.cA .hbar { display: flex; align-items: center; gap: 12px; }
+.cA .hbar h3 { flex: 1; margin: 0; font: 800 20px/1 var(--ff-d); }
+.cA .link { font: 700 13px/1 var(--ff-b); color: var(--mute); text-decoration: underline; text-underline-offset: 3px; }
+.cA .note { font: 600 12px/1.3 var(--ff-b); color: var(--mute); }
+.cA .hl { display: grid; gap: 10px; }
+.cA .hl li { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; background: var(--surf); border: 2.5px solid var(--line); border-radius: 16px; box-shadow: 3px 3px 0 var(--line); padding: 9px 12px; }
+.cA .hl li.now { box-shadow: 3px 3px 0 var(--acc); border-color: var(--acc); }
+.cA .hl .k.m { border: 1.5px solid var(--line); }
+.cA .hm { font: 600 11px/1.2 var(--ff-b); color: var(--mute); grid-column: 1; }
+.cA .he { grid-row: 1 / span 2; grid-column: 2; display: grid; justify-items: end; gap: 4px; }
+.cA .he b { font: 800 18px/1 var(--ff-d); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.cA .vd { font: 800 10px/1 var(--ff-b); letter-spacing: .05em; text-transform: uppercase; padding: 4px 8px; border: 2px solid var(--line); border-radius: 99px; color: var(--plate-ink); }
+.cA .vd.nb { color: var(--ink); }
+.cA .foot { margin-top: auto; font: 600 11px/1.3 var(--ff-b); color: var(--mute); text-align: center; }
+/* motion */
+@keyframes aDeal { 0% { transform: translateY(-46px) rotate(-14deg); opacity: 0; } 60% { transform: translateY(4px) rotate(3deg); opacity: 1; } 100% { transform: none; } }
+@keyframes aPlate { 0% { transform: rotate(-9deg) scale(.5); opacity: 0; } 70% { transform: rotate(1deg) scale(1.06); opacity: 1; } 100% { transform: rotate(-1.2deg); } }
+@keyframes aBurst { 0% { opacity: 1; transform: translate(0, 0) rotate(0) scale(.6); } 100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(1.1); } }
+.cA.play .table .k:not(.e) { animation: aDeal .42s cubic-bezier(.3,.7,.4,1) calc(var(--i) * 70ms) both; }
+.cA.play .plate { animation: aPlate .5s cubic-bezier(.3,.7,.4,1) .35s both; }
+.cA.play .confetti i { animation: aBurst .9s cubic-bezier(.2,.7,.3,1) .7s both; }
+
+/* =================== B · Табло =================== */
+.cB {
+  --bg: #ECEFF7; --surf: #FFFFFF; --ink: #0D1230; --mute: #5A6184; --hair: rgb(13 18 48 / .13);
+  --acc: #2545FF; --acc-ink: #FFFFFF; --go: #00A862; --edge: #EE9F00; --no: #EE3B3B; --band-ink: #FFFFFF;
+  --tile: rgb(0 0 0 / .2); --paper: #FFFFFF; --red: #DD1F3B; --black: #11142A; --led: #00C774;
+  --ff-d: 'Tektur', 'Arial Narrow', sans-serif; --ff-b: 'Golos Text', system-ui, sans-serif;
+  --kw: 60px; --kh: 80px; --kr: 7px; --kp: 6px; --kf: 700 27px/1 var(--ff-d);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cB {
+    --bg: #090D21; --surf: #151A38; --ink: #ECEFFF; --mute: #8E95BD; --hair: rgb(236 239 255 / .13);
+    --acc: #5872FF; --paper: #F3F4FA; --tile: rgb(0 0 0 / .28);
+  }
+}
+:root[data-theme="dark"] .cB {
+  --bg: #090D21; --surf: #151A38; --ink: #ECEFFF; --mute: #8E95BD; --hair: rgb(236 239 255 / .13);
+  --acc: #5872FF; --paper: #F3F4FA; --tile: rgb(0 0 0 / .28);
+}
+.cB .scr { gap: 12px; padding-top: 0; }
+.cB .band { position: relative; margin: 0 -16px; padding: 12px 16px 14px; color: var(--band-ink); overflow: hidden; display: grid; gap: 10px; }
+.cB .band::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgb(255 255 255 / .13) 1px, transparent 1.5px); background-size: 6px 6px; pointer-events: none; }
+.cB .band::after { content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%; background: linear-gradient(100deg, transparent, rgb(255 255 255 / .35), transparent); opacity: 0; pointer-events: none; }
+.cB .band.go { background: var(--go); } .cB .band.edge { background: var(--edge); } .cB .band.no { background: var(--no); }
+.cB .bar { position: relative; display: flex; align-items: center; gap: 6px; }
+.cB .tabs { flex: 1; display: flex; gap: 4px; }
+.cB .tabs b { font: 600 12px/1 var(--ff-b); padding: 9px 8px; border-radius: 8px; color: rgb(255 255 255 / .75); white-space: nowrap; }
+.cB .tabs b.on { background: rgb(255 255 255 / .22); color: var(--band-ink); }
+.cB .ib { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 8px; background: rgb(255 255 255 / .16); color: var(--band-ink); }
+.cB .vline { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cB .vline b { font: 800 26px/1 var(--ff-d); letter-spacing: .12em; }
+.cB .vline span { font: 500 13px/1.2 var(--ff-b); opacity: .9; text-align: right; }
+.cB .score { position: relative; display: flex; align-items: flex-end; gap: 4px; }
+.cB .dg { width: 66px; height: 94px; display: grid; place-items: center; position: relative; border-radius: 8px; background: var(--tile); font: 700 82px/1 var(--ff-d); font-variant-numeric: tabular-nums; }
+.cB .dg::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1.5px; background: rgb(0 0 0 / .22); }
+.cB .score i { font: 700 60px/1 var(--ff-d); font-style: normal; width: 16px; text-align: center; margin-bottom: 4px; }
+.cB .score em { font: 700 38px/1 var(--ff-d); font-style: normal; margin: 0 0 8px 6px; opacity: .9; }
+.cB .scale { position: relative; height: 8px; border-radius: 2px; background: rgb(0 0 0 / .2); }
+.cB .scale i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--band-ink); border-radius: 2px; }
+.cB .scale s { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--band-ink); }
+.cB .scale s em { position: absolute; top: -14px; left: 4px; font: 600 10px/1 var(--ff-d); font-style: normal; white-space: nowrap; }
+.cB .bmeta { position: relative; font: 500 12px/1 var(--ff-b); opacity: .9; }
+.cB .tick { display: grid; grid-template-columns: 1fr 1fr; margin: -12px -16px 0; background: var(--surf); border-bottom: 1px solid var(--hair); }
+.cB .tick div { padding: 9px 16px; display: grid; gap: 3px; }
+.cB .tick div + div { border-left: 1px solid var(--hair); }
+.cB .tick p { display: flex; align-items: baseline; gap: 6px; font: 700 11px/1 var(--ff-d); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+.cB .tick p b { font: 700 20px/1 var(--ff-d); color: var(--ink); letter-spacing: 0; }
+.cB .tick p .su { font-size: 14px; letter-spacing: 0; }
+.cB .tick span { font: 500 12px/1.2 var(--ff-b); color: var(--mute); font-variant-numeric: tabular-nums; }
+.cB .tick span b { font-weight: 700; color: var(--ink); }
+.cB .red { color: var(--red); }
+.cB .lbl { font: 600 10px/1 var(--ff-d); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); margin-bottom: 6px; }
+.cB .row2 { display: flex; justify-content: space-between; align-items: flex-end; }
+.cB .grp.end { text-align: right; }
+.cB .k { border: 1px solid var(--hair); box-shadow: 0 2px 0 var(--hair); }
+.cB .k.e { border: 2px dashed var(--hair); box-shadow: none; }
+.cB .k.e.on { border: 2.5px solid var(--acc); color: var(--acc); background: color-mix(in srgb, var(--acc) 10%, transparent); }
+.cB .k.add::before { font: 600 26px/1 var(--ff-d); }
+.cB .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1.5px solid var(--hair); border-radius: 10px; overflow: hidden; background: var(--surf); }
+.cB .seg b { height: 42px; display: grid; place-items: center; font: 700 18px/1 var(--ff-d); }
+.cB .seg b + b { border-left: 1px solid var(--hair); }
+.cB .seg b.on { background: var(--acc); color: var(--acc-ink); }
+.cB .seg.txt b { font: 600 14px/1 var(--ff-b); }
+.cB .money { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cB .fld { height: 50px; padding: 7px 12px; border: 1.5px solid var(--hair); border-radius: 10px; background: var(--surf); display: grid; align-content: space-between; }
+.cB .fld span { font: 600 10px/1 var(--ff-d); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+.cB .fld b { font: 700 22px/1 var(--ff-d); }
+.cB .swipe { margin-top: auto; text-align: center; font: 500 11px/1.3 var(--ff-b); color: var(--mute); }
+/* picker */
+.cB .pad { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surf); border-top: 1px solid var(--hair); box-shadow: 0 -16px 32px -20px rgb(0 0 0 / .35); padding: 12px 16px 16px; display: grid; gap: 6px; }
+.cB .padh { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.cB .padh b { font: 700 16px/1 var(--ff-d); letter-spacing: .12em; text-transform: uppercase; }
+.cB .padh span { font: 500 12px/1 var(--ff-b); color: var(--mute); margin-left: 8px; letter-spacing: 0; text-transform: none; }
+.cB .padh .x { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: var(--bg); }
+.cB .rk { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.cB .rk b { position: relative; height: 48px; display: grid; place-items: center; border-radius: 8px; border: 1.5px solid var(--hair); background: var(--bg); font: 700 22px/1 var(--ff-d); }
+.cB .rk b.o::after { content: ""; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--led); box-shadow: 0 0 6px var(--led); }
+.cB .rk b.on { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); }
+.cB .rk b.on::after { background: var(--acc-ink); box-shadow: none; }
+.cB .rk b.wide { grid-column: span 2; font: 600 13px/1 var(--ff-b); color: var(--mute); }
+.cB .sx { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 6px; border-radius: 10px; background: var(--acc); }
+.cB .sx::before { content: ""; position: absolute; top: -6px; left: calc(70% - 7px); border: 7px solid transparent; border-top: 0; border-bottom: 6px solid var(--acc); }
+.cB .sx b { position: relative; height: 50px; display: grid; place-items: center; border-radius: 7px; background: var(--paper); color: var(--black); font-size: 28px; line-height: 1; }
+.cB .sx b.red { color: var(--red); }
+.cB .sx b.o { box-shadow: inset 0 0 0 3px var(--led), 0 0 12px var(--led); }
+.cB .sx b em { position: absolute; top: 4px; left: 6px; font: 700 8px/1 var(--ff-d); font-style: normal; letter-spacing: .1em; color: var(--go); }
+/* history */
+.cB .hbar { display: flex; align-items: center; gap: 10px; padding-top: 12px; }
+.cB .hbar h3 { flex: 1; margin: 0; font: 700 20px/1 var(--ff-d); letter-spacing: .14em; text-transform: uppercase; }
+.cB .hbar .ib { background: var(--surf); color: var(--ink); border: 1px solid var(--hair); }
+.cB .link { font: 500 13px/1 var(--ff-b); color: var(--acc); }
+.cB .note { font: 500 12px/1.3 var(--ff-b); color: var(--mute); }
+.cB .log { background: var(--surf); border: 1px solid var(--hair); border-radius: 12px; overflow: hidden; }
+.cB .log li { display: grid; grid-template-columns: 38px 1fr 50px 64px; gap: 8px; align-items: center; padding: 9px 10px 9px 12px; min-height: 62px; }
+.cB .log li + li { border-top: 1px solid var(--hair); }
+.cB .log li.now { background: color-mix(in srgb, var(--acc) 8%, transparent); }
+.cB .log time { font: 600 11px/1.2 var(--ff-d); color: var(--mute); font-variant-numeric: tabular-nums; }
+.cB .log .k.m { border: 1px solid var(--hair); }
+.cB .lm { font: 500 11px/1.2 var(--ff-b); color: var(--mute); margin-top: 4px; }
+.cB .le { font: 700 20px/1 var(--ff-d); text-align: right; font-variant-numeric: tabular-nums; }
+.cB .lv { height: 40px; display: grid; place-items: center; text-align: center; border-radius: 6px; font: 700 11px/1.1 var(--ff-d); letter-spacing: .08em; color: var(--band-ink); }
+.cB .lv.go { background: var(--go); } .cB .lv.edge { background: var(--edge); } .cB .lv.no { background: var(--no); }
+.cB .lv.nb { background: var(--bg); color: var(--mute); font: 600 10px/1.15 var(--ff-b); letter-spacing: 0; }
+.cB .foot { margin-top: auto; font: 500 11px/1.3 var(--ff-b); color: var(--mute); text-align: center; }
+/* motion */
+@keyframes bFlip { 0% { transform: perspective(500px) rotateY(88deg); opacity: .2; } 100% { transform: none; opacity: 1; } }
+@keyframes bTile { 0%, 100% { transform: none; } 30% { transform: perspective(300px) rotateX(-70deg); } 60% { transform: perspective(300px) rotateX(10deg); } }
+@keyframes bShine { 0% { opacity: 1; left: -60%; } 100% { opacity: 1; left: 130%; } }
+@keyframes bBand { 0% { filter: brightness(1.35); } 100% { filter: none; } }
+.cB.play .table .k:not(.e) { animation: bFlip .36s cubic-bezier(.2,.8,.3,1) calc(var(--i) * 60ms) both; }
+.cB.play .dg { animation: bTile .7s ease-out; }
+.cB.play .band { animation: bBand .8s ease-out .7s both; }
+.cB.play .band::after { animation: bShine .9s ease-in-out .75s both; }
+
+/* =================== C · Мармелад =================== */
+.cC {
+  --bg: #F3ECFF; --surf: #FFFFFF; --ink: #2A1748; --mute: #7A689B; --key: #F0E8FF;
+  --grape: #8A5BFF; --grape-d: #5A2FD6; --lime: #7FD63E; --tang: #FF8B3D; --pink: #FF5C9D;
+  --go: #27C46C; --edge: #FFAE1F; --no: #FF5470; --on: #FFFFFF; --soft: rgb(90 47 214 / .18);
+  --paper: #FFFFFF; --red: #E1223F; --black: #1E1433;
+  --ff-d: 'Nunito', 'Arial Rounded MT Bold', system-ui, sans-serif; --ff-b: 'Nunito', system-ui, sans-serif;
+  --kw: 54px; --kh: 72px; --kr: 12px; --kp: 6px; --kf: 900 24px/1 var(--ff-d);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cC {
+    --bg: #150D29; --surf: #241A43; --ink: #F3ECFF; --mute: #A898CA; --key: #30245A;
+    --grape: #A07BFF; --grape-d: #6136EE; --soft: rgb(0 0 0 / .45); --paper: #F8F4FF;
+  }
+}
+:root[data-theme="dark"] .cC {
+  --bg: #150D29; --surf: #241A43; --ink: #F3ECFF; --mute: #A898CA; --key: #30245A;
+  --grape: #A07BFF; --grape-d: #6136EE; --soft: rgb(0 0 0 / .45); --paper: #F8F4FF;
+}
+.cC .scr { gap: 10px; padding-bottom: 0; }
+.cC .jl { background-image: linear-gradient(180deg, rgb(255 255 255 / .42), rgb(255 255 255 / 0) 60%); box-shadow: inset 0 -3px 0 rgb(0 0 0 / .14), 0 8px 16px -10px var(--soft); }
+.cC .bar { display: flex; align-items: center; gap: 8px; }
+.cC .tabs { flex: 1; display: flex; padding: 4px; border-radius: 999px; background: var(--surf); box-shadow: 0 6px 16px -10px var(--soft); }
+.cC .tabs b { flex: 1; text-align: center; font: 800 12px/32px var(--ff-b); color: var(--mute); border-radius: 999px; white-space: nowrap; }
+.cC .tabs b.on { background-color: var(--grape); color: var(--on); }
+.cC .ib { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--surf); color: var(--ink); box-shadow: 0 6px 16px -10px var(--soft); }
+.cC .res { display: grid; grid-template-columns: 148px 1fr; gap: 14px; align-items: center; }
+.cC .bub { position: relative; width: 148px; height: 148px; border-radius: 50%; overflow: hidden; background: radial-gradient(circle at 34% 26%, var(--grape), var(--grape-d) 72%); box-shadow: inset 0 -6px 0 rgb(0 0 0 / .16), inset 0 8px 14px rgb(255 255 255 / .28), 0 14px 26px -12px var(--grape-d); }
+.cC .liq { position: absolute; left: 50%; width: 330px; height: 330px; margin-left: -165px; top: calc(100% - var(--e) - 8px); border-radius: 43%; background: var(--pink); opacity: .92; animation: cSpin 9s linear infinite; }
+.cC .liq.b { background: var(--tang); opacity: .55; border-radius: 40%; top: calc(100% - var(--e) - 14px); animation-duration: 13s; animation-direction: reverse; }
+.cC .need { position: absolute; left: 0; right: 0; bottom: var(--n); border-top: 2px dashed rgb(255 255 255 / .75); }
+.cC .need span { position: absolute; right: 26px; top: 2px; font: 800 10px/1 var(--ff-b); color: var(--on); opacity: .9; }
+.cC .bn { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; color: var(--on); text-shadow: 0 2px 0 rgb(0 0 0 / .14); }
+.cC .bn p { display: flex; align-items: flex-start; font: 900 46px/1 var(--ff-d); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.cC .bn p i { font-style: normal; font-size: 22px; margin: 4px 0 0 1px; }
+.cC .bn small { font: 800 11px/1 var(--ff-b); opacity: .85; margin-top: 2px; }
+.cC .sparks { position: absolute; inset: 0; pointer-events: none; }
+.cC .sparks i { position: absolute; width: 10px; height: 10px; opacity: 0; background: var(--lime); clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+.cC .side { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+.cC .vp { font: 900 28px/1 var(--ff-d); color: var(--on); padding: 10px 20px 12px; border-radius: 999px; }
+.cC .vp.go { background-color: var(--go); } .cC .vp.edge { background-color: var(--edge); } .cC .vp.no { background-color: var(--no); }
+.cC .vs { display: grid; gap: 1px; }
+.cC .vs b { font: 900 16px/1.2 var(--ff-b); }
+.cC .vs span, .cC .vm { font: 700 12px/1.3 var(--ff-b); color: var(--mute); }
+.cC .outs { display: grid; gap: 4px; }
+.cC .outs li { display: flex; align-items: center; gap: 8px; font: 700 13px/1 var(--ff-b); }
+.cC .outs .oc { width: 26px; height: 22px; display: grid; place-items: center; border-radius: 999px; background-color: var(--lime); color: var(--black); font: 900 13px/1 var(--ff-d); }
+.cC .outs b { font-weight: 900; }
+.cC .outs span:last-child { margin-left: auto; color: var(--mute); font-variant-numeric: tabular-nums; }
+.cC .lbl { font: 800 11px/1 var(--ff-b); color: var(--mute); margin-bottom: 5px; }
+.cC .row2 { display: flex; justify-content: space-between; align-items: flex-end; }
+.cC .grp.end { text-align: right; }
+.cC .k { box-shadow: 0 6px 12px -8px var(--soft), inset 0 -2px 0 rgb(0 0 0 / .08); }
+.cC .k.e { background: color-mix(in srgb, var(--grape) 8%, transparent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--grape) 22%, transparent); }
+.cC .k.e.on { background: color-mix(in srgb, var(--grape) 16%, transparent); box-shadow: inset 0 0 0 2.5px var(--grape), 0 0 0 5px color-mix(in srgb, var(--grape) 18%, transparent); color: var(--grape); }
+.cC .k.add::before { font: 900 24px/1 var(--ff-d); }
+.cC .seg { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: var(--surf); }
+.cC .seg b { flex: 1; height: 30px; display: grid; place-items: center; border-radius: 12px; font: 900 15px/1 var(--ff-d); color: var(--mute); }
+.cC .seg b.on { background-color: var(--grape); color: var(--on); }
+.cC .seg.txt b { font: 800 12px/1 var(--ff-b); }
+.cC .ctl2 { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 6px; }
+.cC .fld { height: 38px; padding: 0 10px; border-radius: 14px; background: var(--surf); display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.cC .fld span { font: 800 11px/1 var(--ff-b); color: var(--mute); }
+.cC .fld b { font: 900 16px/1 var(--ff-d); }
+.cC .kb { margin: auto -16px 0; padding: 10px 16px 14px; background: var(--surf); border-radius: 24px 24px 0 0; box-shadow: 0 -10px 24px -16px var(--soft); display: grid; gap: 6px; }
+.cC .kh { display: flex; align-items: center; gap: 6px; font: 700 12px/1 var(--ff-b); color: var(--mute); margin-bottom: 2px; }
+.cC .kh b { font: 900 14px/1 var(--ff-b); color: var(--grape); }
+.cC .kh em { margin-left: auto; font-style: normal; display: flex; align-items: center; gap: 5px; }
+.cC .kh em i { width: 10px; height: 10px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 8px var(--lime); }
+.cC .ranks { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.cC .ranks b { position: relative; height: 46px; display: grid; place-items: center; border-radius: 14px; background-color: var(--key); font: 900 20px/1 var(--ff-d); letter-spacing: -.04em; box-shadow: inset 0 -3px 0 rgb(0 0 0 / .08); }
+.cC .ranks b.o { box-shadow: inset 0 0 0 2px var(--lime), 0 0 10px -2px var(--lime); }
+.cC .ranks b.on { background-color: var(--grape); color: var(--on); box-shadow: inset 0 -3px 0 rgb(0 0 0 / .18), 0 0 0 3px var(--lime); }
+.cC .ranks b.del { color: var(--mute); }
+.cC .pop { position: absolute; left: 12px; right: 12px; bottom: 172px; padding: 8px; border-radius: 22px; background: var(--surf); box-shadow: 0 18px 34px -14px rgb(0 0 0 / .45), 0 0 0 1.5px color-mix(in srgb, var(--grape) 30%, transparent); display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; z-index: 3; }
+.cC .pop::after { content: ""; position: absolute; bottom: -9px; left: calc(16px + 343px * 3.5 / 7 - 12px - 9px); border: 9px solid transparent; border-bottom: 0; border-top: 9px solid var(--surf); }
+.cC .pop b { position: relative; height: 56px; display: grid; place-items: center; border-radius: 16px; background-color: var(--paper); color: var(--black); font-size: 30px; line-height: 1; box-shadow: inset 0 -3px 0 rgb(0 0 0 / .08), 0 0 0 1px rgb(0 0 0 / .06); }
+.cC .pop b.red { color: var(--red); }
+.cC .pop b.o { box-shadow: inset 0 0 0 3px var(--lime), 0 0 14px -2px var(--lime); }
+.cC .pop b em { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); padding: 2px 7px; border-radius: 99px; background: var(--lime); color: var(--black); font: 900 9px/1.2 var(--ff-b); font-style: normal; white-space: nowrap; }
+.cC .dim { opacity: .35; }
+/* history */
+.cC .hbar { display: flex; align-items: center; gap: 12px; }
+.cC .hbar h3 { flex: 1; margin: 0; font: 900 26px/1 var(--ff-d); letter-spacing: -.02em; }
+.cC .link { font: 800 13px/1 var(--ff-b); color: var(--grape); }
+.cC .note { font: 700 12px/1.3 var(--ff-b); color: var(--mute); }
+.cC .hl { display: grid; gap: 8px; }
+.cC .hl li { display: grid; grid-template-columns: 46px 1fr auto; gap: 10px; align-items: center; padding: 9px 12px 9px 9px; border-radius: 20px; background: var(--surf); box-shadow: 0 8px 18px -14px var(--soft); }
+.cC .hl li.now { box-shadow: inset 0 0 0 2px var(--grape), 0 8px 18px -14px var(--soft); }
+.cC .mb { position: relative; width: 46px; height: 46px; border-radius: 50%; overflow: hidden; background: var(--grape-d); display: grid; place-items: center; }
+.cC .mb::before { content: ""; position: absolute; left: -20%; right: -20%; bottom: 0; height: var(--e); background: var(--pink); border-radius: 45% 45% 0 0 / 10px 10px 0 0; }
+.cC .mb b { position: relative; font: 900 13px/1 var(--ff-d); color: var(--on); letter-spacing: -.03em; }
+.cC .hl .k.m { box-shadow: 0 0 0 1px rgb(0 0 0 / .08); }
+.cC .hm { font: 700 11px/1.2 var(--ff-b); color: var(--mute); margin-top: 5px; }
+.cC .vt { font: 900 12px/1 var(--ff-b); color: var(--on); padding: 6px 10px 7px; border-radius: 999px; white-space: nowrap; }
+.cC .vt.go { background-color: var(--go); } .cC .vt.edge { background-color: var(--edge); } .cC .vt.no { background-color: var(--no); }
+.cC .vt.nb { background-color: var(--key); color: var(--mute); font-size: 11px; }
+.cC .foot { margin: auto 0 14px; font: 700 11px/1.3 var(--ff-b); color: var(--mute); text-align: center; }
+/* motion */
+@keyframes cSpin { to { transform: rotate(360deg); } }
+@keyframes cPop { 0% { transform: scale(.3); opacity: 0; } 55% { transform: scale(1.12); opacity: 1; } 78% { transform: scale(.95); } 100% { transform: none; } }
+@keyframes cJelly { 0%, 100% { transform: none; } 20% { transform: scale(1.12, .9); } 40% { transform: scale(.92, 1.08); } 60% { transform: scale(1.05, .97); } 80% { transform: scale(.98, 1.02); } }
+@keyframes cSpark { 0% { opacity: 0; transform: scale(.2) rotate(0); } 40% { opacity: 1; transform: scale(1.3) rotate(60deg); } 100% { opacity: 0; transform: scale(.4) rotate(120deg); } }
+.cC.play .table .k:not(.e) { animation: cPop .46s cubic-bezier(.3,.7,.4,1) calc(var(--i) * 60ms) both; }
+.cC.play .vp { animation: cPop .5s cubic-bezier(.3,.7,.4,1) .3s both; }
+.cC.play .bub { animation: cJelly .8s ease-out .65s; }
+.cC.play .sparks i { animation: cSpark .8s ease-out calc(.7s + var(--d)) both; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-hist" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M4.5 4.5v4h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v4.4l3 1.9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3.5 9.5h3.6L12 5.8v12.4l-4.9-3.7H3.5z" fill="currentColor"/><path d="M15.8 9.6l4.8 4.8M20.6 9.6l-4.8 4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24"><path d="M9 5.5h11v13H9L3 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <p class="eyebrow">Шансы · срез 4 · выбор концепта</p>
+      <h1>Три концепта редизайна</h1>
+      <p class="lede">Одна и та же раздача в трёх подачах: <span class="r">Т♥&#xFE0E; Д♥&#xFE0E;</span> на флопе <span class="r">К♥&#xFE0E; 7♥&#xFE0E;</span> 2♣&#xFE0E;, двое обычных соперников, банк 120, колл 40. Цифры посчитаны движком приложения. Тема переключается справа, так выглядит светлая и тёмная тема Telegram.</p>
+    </div>
+    <div class="theme" role="group" aria-label="Тема">
+      <button type="button" data-t="" aria-pressed="true">Как в системе</button>
+      <button type="button" data-t="light" aria-pressed="false">Светлая</button>
+      <button type="button" data-t="dark" aria-pressed="false">Тёмная</button>
+    </div>
+  </header>
+
+  <section class="common">
+    <h2>Во всех трёх концептах</h2>
+    <ul>
+      <li><b>Сначала ранг, потом масть.</b> 13 крупных рангов, затем 4 масти. Следующая пустая карта выбирается сама.</li>
+      <li><b>Вибро на каждый тап</b> через Telegram: выбор ранга, карта легла, вердикт (успех, предупреждение, ошибка).</li>
+      <li><b>Свайп влево по столу</b> начинает новую раздачу. Соперники и стиль остаются.</li>
+      <li><b>Ауты подсвечены</b> в строке аутов и на кнопках выбора следующей карты.</li>
+      <li><b>История</b> хранит 20 последних раздач на телефоне. Тап по строке возвращает раздачу на стол.</li>
+      <li><b>Анимации не держат ввод:</b> следующий тап принимается сразу, анимация догоняет. Звук выключен, кнопка в шапке.</li>
+    </ul>
+  </section>
+
+  <main class="grid">
+    <!-- ============ A ============ -->
+    <section class="concept" aria-labelledby="ca">
+      <div class="chead">
+        <p class="letter">Концепт А</p>
+        <h2 id="ca">Стикер</h2>
+        <p class="pitch">Набор наклеек: крупно, контрастно, читается с вытянутой руки.</p>
+        <p class="desc">Мятный фон, чернильные контуры и жёсткие тени, фиолетовый выбор, жёлтый маркер на аутах; в тёмной теме фон чернильно-синий. Карты шлёпаются на стол с отскоком, эквити отсчитывается за 0,7 с, вердикт клеится наклейкой, на сильной руке из цифры летят масти. Выбор карты в шторке снизу: ранги и масти видны сразу.</p>
+        <button class="replay" type="button" data-for="pa1">Проиграть анимацию</button>
+      </div>
+
+      <figure>
+        <figcaption>Стол на флопе</figcaption>
+        <div class="fit">
+          <div class="phone cA" id="pa1">
+            <div class="scr">
+              <div class="bar">
+                <div class="tabs"><b class="on">Против случайных</b><b>Рука против руки</b></div>
+                <span class="ib"><svg><use href="#i-hist"/></svg></span>
+                <span class="ib"><svg><use href="#i-mute"/></svg></span>
+              </div>
+              <div class="res">
+                <div class="head">
+                  <div class="eq"><span class="n" data-count="52.7">52.7</span><span class="u">%</span></div>
+                  <div class="meta"><span>против <b>2</b></span><span>обычные</span><span>делёж 3%</span></div>
+                </div>
+                <div class="plate go"><b>Колл</b><span>нужно 25.0%<br>запас 27.7 п.п.</span></div>
+                <div class="meter"><i style="width:52.7%"></i><s style="left:25%"></s></div>
+                <ul class="outs">
+                  <li><div class="cnt"><b>9</b><em>флеш</em></div><span class="chips"><span class="k m h" data-r="В"></span><span class="k m h" data-r="10"></span><span class="k m h" data-r="9"></span><span class="k m h" data-r="8"></span><span class="k m h" data-r="6"></span><span class="k m h" data-r="5"></span><span class="k m h" data-r="4"></span><span class="k m h" data-r="3"></span><span class="k m h" data-r="2"></span></span><small>тёрн <b>19.1%</b><br>ривер <b>35.0%</b></small></li>
+                  <li><div class="cnt"><b>3</b><em>пара</em></div><span class="chips"><span class="k m s" data-r="Т"></span><span class="k m d" data-r="Т"></span><span class="k m c" data-r="Т"></span></span><small>тёрн <b>6.4%</b><br>ривер <b>12.5%</b></small></li>
+                </ul>
+                <div class="confetti"><i style="--x:-60px;--y:-30px;--r:-40deg">♥&#xFE0E;</i><i style="--x:-20px;--y:-46px;--r:30deg">♠&#xFE0E;</i><i style="--x:30px;--y:-40px;--r:-20deg">♦&#xFE0E;</i><i style="--x:80px;--y:-24px;--r:50deg">♣&#xFE0E;</i><i style="--x:110px;--y:10px;--r:-60deg">♥&#xFE0E;</i><i style="--x:-70px;--y:20px;--r:40deg">♠&#xFE0E;</i><i style="--x:60px;--y:36px;--r:20deg">♦&#xFE0E;</i><i style="--x:-30px;--y:44px;--r:-30deg">♣&#xFE0E;</i></div>
+              </div>
+              <div class="table">
+                <div class="grp">
+                  <p class="lbl">Стол · флоп</p>
+                  <div class="cards"><span class="k h" data-r="К" style="--i:2"></span><span class="k h" data-r="7" style="--i:3"></span><span class="k c" data-r="2" style="--i:4"></span><span class="k e on" data-l="тёрн"></span><span class="k e" data-l="ривер"></span></div>
+                </div>
+                <div class="row2">
+                  <div class="grp">
+                    <p class="lbl">Рука</p>
+                    <div class="cards"><span class="k h" data-r="Т" style="--i:0"></span><span class="k h" data-r="Д" style="--i:1"></span></div>
+                  </div>
+                  <div class="grp end">
+                    <p class="lbl">Вышли</p>
+                    <div class="cards"><span class="k e add" data-l="+"></span></div>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <p class="lbl">Соперники</p>
+                <div class="seg"><b>1</b><b class="on">2</b><b>3</b><b>4</b><b>5</b><b>6</b><b>7</b><b>8</b></div>
+              </div>
+              <div class="seg txt"><b>Тайт</b><b class="on">Обычный</b><b>Луз</b></div>
+              <div class="money"><div class="fld"><span>Банк</span><b>120</b></div><div class="fld"><span>Колл</span><b>40</b></div></div>
+              <p class="swipe">← смахни стол: новая раздача, соперники останутся</p>
+            </div>
+          </div>
+        </div>
+      </figure>
+
+      <figure>
+        <figcaption>Выбор карты: ранг В выбран, масть</figcaption>
+        <div class="fit">
+          <div class="phone cA">
+            <div class="scr">
+              <div class="bar">
+                <div class="tabs"><b class="on">Против случайных</b><b>Рука против руки</b></div>
+                <span class="ib"><svg><use href="#i-hist"/></svg></span>
+                <span class="ib"><svg><use href="#i-mute"/></svg></span>
+              </div>
+              <div class="res">
+                <div class="head">
+                  <div class="eq"><span class="n">52.7</span><span class="u">%</span></div>
+                  <div class="meta"><span>против <b>2</b></span><span>обычные</span><span>делёж 3%</span></div>
+                </div>
+                <div class="plate go"><b>Колл</b><span>нужно 25.0%<br>запас 27.7 п.п.</span></div>
+                <div class="meter"><i style="width:52.7%"></i><s style="left:25%"></s></div>
+              </div>
+              <div class="table lift">
+                <div class="grp">
+                  <p class="lbl">Стол · флоп</p>
+                  <div class="cards"><span class="k h" data-r="К"></span><span class="k h" data-r="7"></span><span class="k c" data-r="2"></span><span class="k e on" data-l="В ?"></span><span class="k e" data-l="ривер"></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="scrim"></div>
+            <div class="sheet">
+              <i class="grab"></i>
+              <div class="shh">
+                <div><b>Тёрн</b><span><i></i>есть ауты · масть с аутом жёлтая</span></div>
+                <span class="ib sm"><svg><use href="#i-x"/></svg></span>
+              </div>
+              <div class="ranks">
+                <b class="o">Т</b><b>К</b><b>Д</b><b class="o on">В</b><b class="o">10</b>
+                <b class="o">9</b><b class="o">8</b><b>7</b><b class="o">6</b><b class="o">5</b>
+                <b class="o">4</b><b class="o">3</b><b class="o">2</b><b class="wide">Убрать карту</b>
+              </div>
+              <div class="suits">
+                <b class="red o">♥&#xFE0E;<em>флеш</em></b><b class="red">♦&#xFE0E;</b><b>♣&#xFE0E;</b><b>♠&#xFE0E;</b>
+              </div>
+            </div>
+          </div>
+        </div>
+      </figure>
+
+      <figure>
+        <figcaption>История раздач</figcaption>
+        <div class="fit">
+          <div class="phone cA">
+            <div class="scr" style="gap:12px">
+              <div class="hbar">
+                <span class="ib"><svg><use href="#i-back"/></svg></span>
+                <h3>История</h3>
+                <span class="link">Очистить</span>
+              </div>
+              <p class="note">Нажми на раздачу, и она вернётся на стол</p>
+              <ul class="hl">
+                <li class="now"><span class="chips"><span class="k m h" data-r="Т"></span><span class="k m h" data-r="Д"></span><i class="sep"></i><span class="k m h" data-r="К"></span><span class="k m h" data-r="7"></span><span class="k m c" data-r="2"></span></span><p class="hm">сейчас · ×2 обычные · 120 / 40</p><div class="he"><b>52.7%</b><span class="vd go">Колл</span></div></li>
+                <li><span class="chips"><span class="k m h" data-r="9"></span><span class="k m h" data-r="8"></span><i class="sep"></i><span class="k m c" data-r="7"></span><span class="k m d" data-r="6"></span><span class="k m s" data-r="К"></span></span><p class="hm">21:38 · ×2 обычные · 85 / 45</p><div class="he"><b>35.5%</b><span class="vd edge">На грани</span></div></li>
+                <li><span class="chips"><span class="k m s" data-r="8"></span><span class="k m c" data-r="8"></span><i class="sep"></i><span class="k m h" data-r="Т"></span><span class="k m d" data-r="В"></span><span class="k m s" data-r="3"></span><span class="k m c" data-r="5"></span></span><p class="hm">21:31 · ×3 обычные · 200 / 100</p><div class="he"><b>8.1%</b><span class="vd no">Фолд</span></div></li>
+                <li><span class="chips"><span class="k m d" data-r="К"></span><span class="k m c" data-r="Д"></span><i class="sep"></i><span class="k m s" data-r="К"></span><span class="k m h" data-r="9"></span><span class="k m d" data-r="4"></span><span class="k m c" data-r="В"></span></span><p class="hm">21:24 · ×1 тайт · 90 / 30</p><div class="he"><b>73.8%</b><span class="vd go">Колл</span></div></li>
+                <li><span class="chips"><span class="k m s" data-r="В"></span><span class="k m d" data-r="В"></span></span><p class="hm">21:17 · ×2 обычные · префлоп</p><div class="he"><b>50.6%</b><span class="vd nb">Выше среднего</span></div></li>
+                <li><span class="chips"><span class="k m h" data-r="6"></span><span class="k m h" data-r="7"></span></span><p class="hm">21:09 · ×4 луз · префлоп</p><div class="he"><b>20.9%</b><span class="vd nb">Средняя</span></div></li>
+              </ul>
+              <p class="foot">20 последних раздач, только на этом телефоне</p>
+            </div>
+          </div>
+        </div>
+      </figure>
+    </section>
+
+    <!-- ============ B ============ -->
+    <section class="concept" aria-labelledby="cb">
+      <div class="chead">
+        <p class="letter">Концепт Б</p>
+        <h2 id="cb">Табло</h2>
+        <p class="pitch">Стадионное табло: вердикт красит весь верх экрана, его видно краем глаза.</p>
+        <p class="desc">Кобальт, белый и светодиодный зелёный; верхняя полоса зелёная, жёлтая или красная по вердикту, без банка синяя со словами о силе руки. Эквити на перекидных плитках, цифры прокручиваются как счётчик, карты переворачиваются; на сильной руке по табло пробегает блик. Масти раскрываются прямо под выбранным рангом.</p>
+        <button class="replay" type="button" data-for="pb1">Проиграть анимацию</button>
+      </div>
+
+      <figure>
+        <figcaption>Стол на флопе</figcaption>
+        <div class="fit">
+          <div class="phone cB" id="pb1">
+            <div class="scr">
+              <div class="band go">
+                <div class="bar">
+                  <div class="tabs"><b class="on">Против случайных</b><b>Рука против руки</b></div>
+                  <span class="ib"><svg><use href="#i-hist"/></svg></span>
+                  <span class="ib"><svg><use href="#i-mute"/></svg></span>
+                </div>
+                <div class="vline"><b>КОЛЛ</b><span>запас 27.7 п.п.</span></div>
+                <div class="score" data-count="52.7"><span class="dg">5</span><span class="dg">2</span><i>.</i><span class="dg">7</span><em>%</em></div>
+                <div class="scale"><i style="width:52.7%"></i><s style="left:25%"><em>нужно 25.0</em></s></div>
+                <p class="bmeta">против 2 · обычные · делёж 3%</p>
+              </div>
+              <div class="tick">
+                <div><p>флеш <span class="su red">♥&#xFE0E;</span><b>9</b></p><span>тёрн <b>19.1</b> · ривер <b>35.0%</b></span></div>
+                <div><p>пара <span class="su">Т</span><b>3</b></p><span>тёрн <b>6.4</b> · ривер <b>12.5%</b></span></div>
+              </div>
+              <div class="table">
+                <div class="grp">
+                  <p class="lbl">Стол — флоп</p>
+                  <div class="cards"><span class="k h" data-r="К" style="--i:2"></span><span class="k h" data-r="7" style="--i:3"></span><span class="k c" data-r="2" style="--i:4"></span><span class="k e on" data-l="тёрн"></span><span class="k e" data-l="ривер"></span></div>
+                </div>
+              </div>
+              <div class="row2 table">
+                <div class="grp">
+                  <p class="lbl">Рука</p>
+                  <div class="cards"><span class="k h" data-r="Т" style="--i:0"></span><span class="k h" data-r="Д" style="--i:1"></span></div>
+                </div>
+                <div class="grp end">
+                  <p class="lbl">Вышли</p>
+                  <div class="cards"><span class="k e add" data-l="+"></span></div>
+                </div>
+              </div>
+              <div>
+                <p class="lbl">Соперники</p>
+                <div class="seg"><b>1</b><b class="on">2</b><b>3</b><b>4</b><b>5</b><b>6</b><b>7</b><b>8</b></div>
+              </div>
+              <div class="seg txt"><b>Тайт</b><b class="on">Обычный</b><b>Луз</b></div>
+              <div class="money"><div class="fld"><span>Банк</span><b>120</b></div><div class="fld"><span>Колл</span><b>40</b></div></div>
+              <p class="swipe">← свайп по столу: новая раздача</p>
+            </div>
+          </div>
+        </div>
+      </figure>
+
+      <figure>
+        <figcaption>Выбор карты: ранг В выбран, масть</figcaption>
+        <div class="fit">
+          <div class="phone cB">
+            <div class="scr">
+              <div class="band go">
+                <div class="bar">
+                  <div class="tabs"><b class="on">Против случайных</b><b>Рука против руки</b></div>
+                  <span class="ib"><svg><use href="#i-hist"/></svg></span>
+                  <span class="ib"><svg><use href="#i-mute"/></svg></span>
+                </div>
+                <div class="vline"><b>КОЛЛ</b><span>запас 27.7 п.п.</span></div>
+                <div class="score"><span class="dg">5</span><span class="dg">2</span><i>.</i><span class="dg">7</span><em>%</em></div>
+                <div class="scale"><i style="width:52.7%"></i><s style="left:25%"><em>нужно 25.0</em></s></div>
+                <p class="bmeta">против 2 · обычные · делёж 3%</p>
+              </div>
+              <div class="tick">
+                <div><p>флеш <span class="su red">♥&#xFE0E;</span><b>9</b></p><span>тёрн <b>19.1</b> · ривер <b>35.0%</b></span></div>
+                <div><p>пара <span class="su">Т</span><b>3</b></p><span>тёрн <b>6.4</b> · ривер <b>12.5%</b></span></div>
+              </div>
+              <div class="table">
+                <div class="grp">
+                  <p class="lbl">Стол — флоп</p>
+                  <div class="cards"><span class="k h" data-r="К"></span><span class="k h" data-r="7"></span><span class="k c" data-r="2"></span><span class="k e on" data-l="В ?"></span><span class="k e" data-l="ривер"></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="pad">
+              <div class="padh"><b>Тёрн<span>ранг, потом масть</span></b><span class="x"><svg><use href="#i-x"/></svg></span></div>
+              <div class="rk"><b class="o">Т</b><b>К</b><b>Д</b><b class="o on">В</b><b class="o">10</b></div>
+              <div class="sx"><b class="red o">♥&#xFE0E;<em>АУТ</em></b><b class="red">♦&#xFE0E;</b><b>♣&#xFE0E;</b><b>♠&#xFE0E;</b></div>
+              <div class="rk"><b class="o">9</b><b class="o">8</b><b>7</b><b class="o">6</b><b class="o">5</b></div>
+              <div class="rk"><b class="o">4</b><b class="o">3</b><b class="o">2</b><b class="wide">Убрать карту</b></div>
+            </div>
+          </div>
+        </div>
+      </figure>
+
+      <figure>
+        <figcaption>История раздач</figcaption>
+        <div class="fit">
+          <div class="phone cB">
+            <div class="scr" style="gap:12px">
+              <div class="hbar">
+                <span class="ib"><svg><use href="#i-back"/></svg></span>
+                <h3>История</h3>
+                <span class="link">Очистить</span>
+              </div>
+              <p class="note">Тап по строке, и раздача вернётся на стол</p>
+              <ol class="log">
+                <li class="now"><time>сейчас</time><div><span class="chips"><span class="k m h" data-r="Т"></span><span class="k m h" data-r="Д"></span><i class="sep"></i><span class="k m h" data-r="К"></span><span class="k m h" data-r="7"></span><span class="k m c" data-r="2"></span></span><p class="lm">×2 обычные · 120/40</p></div><b class="le">52.7</b><span class="lv go">КОЛЛ</span></li>
+                <li><time>21:38</time><div><span class="chips"><span class="k m h" data-r="9"></span><span class="k m h" data-r="8"></span><i class="sep"></i><span class="k m c" data-r="7"></span><span class="k m d" data-r="6"></span><span class="k m s" data-r="К"></span></span><p class="lm">×2 обычные · 85/45</p></div><b class="le">35.5</b><span class="lv edge">НА<br>ГРАНИ</span></li>
+                <li><time>21:31</time><div><span class="chips"><span class="k m s" data-r="8"></span><span class="k m c" data-r="8"></span><i class="sep"></i><span class="k m h" data-r="Т"></span><span class="k m d" data-r="В"></span><span class="k m s" data-r="3"></span><span class="k m c" data-r="5"></span></span><p class="lm">×3 обычные · 200/100</p></div><b class="le">8.1</b><span class="lv no">ФОЛД</span></li>
+                <li><time>21:24</time><div><span class="chips"><span class="k m d" data-r="К"></span><span class="k m c" data-r="Д"></span><i class="sep"></i><span class="k m s" data-r="К"></span><span class="k m h" data-r="9"></span><span class="k m d" data-r="4"></span><span class="k m c" data-r="В"></span></span><p class="lm">×1 тайт · 90/30</p></div><b class="le">73.8</b><span class="lv go">КОЛЛ</span></li>
+                <li><time>21:17</time><div><span class="chips"><span class="k m s" data-r="В"></span><span class="k m d" data-r="В"></span></span><p class="lm">×2 обычные · префлоп</p></div><b class="le">50.6</b><span class="lv nb">выше<br>среднего</span></li>
+                <li><time>21:09</time><div><span class="chips"><span class="k m h" data-r="6"></span><span class="k m h" data-r="7"></span></span><p class="lm">×4 луз · префлоп</p></div><b class="le">20.9</b><span class="lv nb">средняя</span></li>
+              </ol>
+              <p class="foot">20 последних раздач, только на этом телефоне</p>
+            </div>
+          </div>
+        </div>
+      </figure>
+    </section>
+
+    <!-- ============ C ============ -->
+    <section class="concept" aria-labelledby="cc">
+      <div class="chead">
+        <p class="letter">Концепт В</p>
+        <h2 id="cc">Мармелад</h2>
+        <p class="pitch">Мягкие желейные формы и клавиатура карт, которая всегда под пальцем.</p>
+        <p class="desc">Виноград, лайм и мандарин, скругления и глянец; в тёмной теме фон ночной виноградный. Эквити — уровень сиропа в пузыре: выше пунктира «нужно» значит колл. Клавиатура рангов всегда внизу и ведёт на следующую пустую карту, ауты светятся лаймом прямо на клавишах. Карты выпрыгивают с пружинкой, на сильной руке пузырь колышется и искрится.</p>
+        <button class="replay" type="button" data-for="pc1">Проиграть анимацию</button>
+      </div>
+
+      <figure>
+        <figcaption>Стол на флопе, клавиатура ждёт тёрн</figcaption>
+        <div class="fit">
+          <div class="phone cC" id="pc1">
+            <div class="scr">
+              <div class="bar">
+                <div class="tabs"><b class="on">Против случайных</b><b>Рука против руки</b></div>
+                <span class="ib"><svg><use href="#i-hist"/></svg></span>
+                <span class="ib"><svg><use href="#i-mute"/></svg></span>
+              </div>
+              <div class="res">
+                <div class="bub" style="--e:52.7%">
+                  <i class="liq b"></i><i class="liq"></i>
+                  <div class="need" style="--n:25%"><span>25%</span></div>
+                  <div class="bn"><p><span data-count="52.7">52.7</span><i>%</i></p><small>эквити</small></div>
+                  <div class="sparks"><i style="left:18px;top:26px;--d:0s"></i><i style="left:112px;top:18px;--d:.12s"></i><i style="left:124px;top:96px;--d:.22s"></i><i style="left:28px;top:110px;--d:.3s"></i></div>
+                </div>
+                <div class="side">
+                  <span class="vp go jl">Колл</span>
+                  <p class="vs"><b>запас 27.7 п.п.</b><span>нужно 25.0%</span></p>
+                  <p class="vm">против 2 · обычные<br>делёж 3%</p>
+                </div>
+              </div>
+              <ul class="outs">
+                <li><span class="oc">9</span><b>флеш</b><span>тёрн 19.1% · ривер 35.0%</span></li>
+                <li><span class="oc">3</span><b>на пару</b><span>тёрн 6.4% · ривер 12.5%</span></li>
+              </ul>
+              <div class="table">
+                <p class="lbl">Стол · флоп</p>
+                <div class="cards"><span class="k h" data-r="К" style="--i:2"></span><span class="k h" data-r="7" style="--i:3"></span><span class="k c" data-r="2" style="--i:4"></span><span class="k e on" data-l="тёрн"></span><span class="k e" data-l="ривер"></span></div>
+              </div>
+              <div class="row2 table">
+                <div class="grp">
+                  <p class="lbl">Рука</p>
+                  <div class="cards"><span class="k h" data-r="Т" style="--i:0"></span><span class="k h" data-r="Д" style="--i:1"></span></div>
+                </div>
+                <div class="grp end">
+                  <p class="lbl">Вышли</p>
+                  <div class="cards"><span class="k e add" data-l="+"></span></div>
+                </div>
+              </div>
+              <div class="seg"><b>1</b><b class="on jl">2</b><b>3</b><b>4</b><b>5</b><b>6</b><b>7</b><b>8</b></div>
+              <div class="ctl2">
+                <div class="seg txt"><b>Тайт</b><b class="on jl">Обыч.</b><b>Луз</b></div>
+                <div class="fld"><span>Банк</span><b>120</b></div>
+                <div class="fld"><span>Колл</span><b>40</b></div>
+              </div>
+              <div class="kb">
+                <p class="kh"><b>Тёрн</b>выбери ранг<em><i></i>есть ауты</em></p>
+                <div class="ranks"><b class="o">Т</b><b>К</b><b>Д</b><b class="o">В</b><b class="o">10</b><b class="o">9</b><b class="o">8</b><b>7</b><b class="o">6</b><b class="o">5</b><b class="o">4</b><b class="o">3</b><b class="o">2</b><b class="del"><svg><use href="#i-del"/></svg></b></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </figure>
+
+      <figure>
+        <figcaption>Выбор карты: ранг В нажат, масти всплыли</figcaption>
+        <div class="fit">
+          <div class="phone cC">
+            <div class="scr">
+              <div class="bar">
+                <div class="tabs"><b class="on">Против случайных</b><b>Рука против руки</b></div>
+                <span class="ib"><svg><use href="#i-hist"/></svg></span>
+                <span class="ib"><svg><use href="#i-mute"/></svg></span>
+              </div>
+              <div class="res">
+                <div class="bub" style="--e:52.7%">
+                  <i class="liq b"></i><i class="liq"></i>
+                  <div class="need" style="--n:25%"><span>25%</span></div>
+                  <div class="bn"><p><span>52.7</span><i>%</i></p><small>эквити</small></div>
+                </div>
+                <div class="side">
+                  <span class="vp go jl">Колл</span>
+                  <p class="vs"><b>запас 27.7 п.п.</b><span>нужно 25.0%</span></p>
+                  <p class="vm">против 2 · обычные<br>делёж 3%</p>
+                </div>
+              </div>
+              <ul class="outs">
+                <li><span class="oc">9</span><b>флеш</b><span>тёрн 19.1% · ривер 35.0%</span></li>
+                <li><span class="oc">3</span><b>на пару</b><span>тёрн 6.4% · ривер 12.5%</span></li>
+              </ul>
+              <div class="table">
+                <p class="lbl">Стол · флоп</p>
+                <div class="cards"><span class="k h" data-r="К"></span><span class="k h" data-r="7"></span><span class="k c" data-r="2"></span><span class="k e on" data-l="В ?"></span><span class="k e" data-l="ривер"></span></div>
+              </div>
+              <div class="row2 table">
+                <div class="grp">
+                  <p class="lbl">Рука</p>
+                  <div class="cards"><span class="k h" data-r="Т"></span><span class="k h" data-r="Д"></span></div>
+                </div>
+                <div class="grp end">
+                  <p class="lbl">Вышли</p>
+                  <div class="cards"><span class="k e add" data-l="+"></span></div>
+                </div>
+              </div>
+              <div class="seg dim"><b>1</b><b class="on jl">2</b><b>3</b><b>4</b><b>5</b><b>6</b><b>7</b><b>8</b></div>
+              <div class="ctl2 dim">
+                <div class="seg txt"><b>Тайт</b><b class="on jl">Обыч.</b><b>Луз</b></div>
+                <div class="fld"><span>Банк</span><b>120</b></div>
+                <div class="fld"><span>Колл</span><b>40</b></div>
+              </div>
+              <div class="kb">
+                <p class="kh"><b>Тёрн · В</b>теперь масть<em><i></i>аут · флеш</em></p>
+                <div class="ranks"><b class="o">Т</b><b>К</b><b>Д</b><b class="o on">В</b><b class="o">10</b><b class="o">9</b><b class="o">8</b><b>7</b><b class="o">6</b><b class="o">5</b><b class="o">4</b><b class="o">3</b><b class="o">2</b><b class="del"><svg><use href="#i-del"/></svg></b></div>
+              </div>
+            </div>
+            <div class="pop"><b class="red o">♥&#xFE0E;<em>флеш</em></b><b class="red">♦&#xFE0E;</b><b>♣&#xFE0E;</b><b>♠&#xFE0E;</b></div>
+          </div>
+        </div>
+      </figure>
+
+      <figure>
+        <figcaption>История раздач</figcaption>
+        <div class="fit">
+          <div class="phone cC">
+            <div class="scr" style="gap:12px">
+              <div class="hbar">
+                <span class="ib"><svg><use href="#i-back"/></svg></span>
+                <h3>История</h3>
+                <span class="link">Очистить</span>
+              </div>
+              <p class="note">Тапни раздачу, и она вернётся на стол</p>
+              <ul class="hl">
+                <li class="now"><span class="mb" style="--e:52.7%"><b>52.7</b></span><div><span class="chips"><span class="k m h" data-r="Т"></span><span class="k m h" data-r="Д"></span><i class="sep"></i><span class="k m h" data-r="К"></span><span class="k m h" data-r="7"></span><span class="k m c" data-r="2"></span></span><p class="hm">сейчас · ×2 обычные · 120/40</p></div><span class="vt go jl">Колл</span></li>
+                <li><span class="mb" style="--e:35.5%"><b>35.5</b></span><div><span class="chips"><span class="k m h" data-r="9"></span><span class="k m h" data-r="8"></span><i class="sep"></i><span class="k m c" data-r="7"></span><span class="k m d" data-r="6"></span><span class="k m s" data-r="К"></span></span><p class="hm">21:38 · ×2 обычные · 85/45</p></div><span class="vt edge jl">На грани</span></li>
+                <li><span class="mb" style="--e:8.1%"><b>8.1</b></span><div><span class="chips"><span class="k m s" data-r="8"></span><span class="k m c" data-r="8"></span><i class="sep"></i><span class="k m h" data-r="Т"></span><span class="k m d" data-r="В"></span><span class="k m s" data-r="3"></span><span class="k m c" data-r="5"></span></span><p class="hm">21:31 · ×3 обычные · 200/100</p></div><span class="vt no jl">Фолд</span></li>
+                <li><span class="mb" style="--e:73.8%"><b>73.8</b></span><div><span class="chips"><span class="k m d" data-r="К"></span><span class="k m c" data-r="Д"></span><i class="sep"></i><span class="k m s" data-r="К"></span><span class="k m h" data-r="9"></span><span class="k m d" data-r="4"></span><span class="k m c" data-r="В"></span></span><p class="hm">21:24 · ×1 тайт · 90/30</p></div><span class="vt go jl">Колл</span></li>
+                <li><span class="mb" style="--e:50.6%"><b>50.6</b></span><div><span class="chips"><span class="k m s" data-r="В"></span><span class="k m d" data-r="В"></span></span><p class="hm">21:17 · ×2 обычные · префлоп</p></div><span class="vt nb">Выше среднего</span></li>
+                <li><span class="mb" style="--e:20.9%"><b>20.9</b></span><div><span class="chips"><span class="k m h" data-r="6"></span><span class="k m h" data-r="7"></span></span><p class="hm">21:09 · ×4 луз · префлоп</p></div><span class="vt nb">Средняя</span></li>
+              </ul>
+              <p class="foot">20 последних раздач, только на этом телефоне</p>
+            </div>
+          </div>
+        </div>
+      </figure>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const buttons = [...document.querySelectorAll('.theme button')];
+  const setTheme = (t) => {
+    if (t) root.dataset.theme = t; else delete root.dataset.theme;
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
+    try { localStorage.setItem('concept-theme', t); } catch (e) {}
+  };
+  let saved = '';
+  try { saved = localStorage.getItem('concept-theme') || ''; } catch (e) {}
+  setTheme(saved);
+  buttons.forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.t)));
+
+  const ro = new ResizeObserver((entries) => {
+    entries.forEach((e) => e.target.style.setProperty('--z', Math.min(1, e.contentRect.width / 375)));
+  });
+  document.querySelectorAll('.fit').forEach((f) => ro.observe(f));
+
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const show = (el, v) => {
+    const s = v.toFixed(1);
+    const tiles = el.querySelectorAll('.dg');
+    if (tiles.length) {
+      const chars = s.padStart(4, ' ').replace('.', '');
+      tiles.forEach((d, i) => { d.textContent = chars[i] === ' ' ? '' : chars[i]; });
+    } else {
+      el.textContent = s;
+    }
+  };
+  const count = (el) => {
+    const to = parseFloat(el.dataset.count);
+    if (reduce.matches) { show(el, to); return; }
+    const t0 = performance.now();
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / 700);
+      show(el, to * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  document.querySelectorAll('.replay').forEach((b) => b.addEventListener('click', () => {
+    const phone = document.getElementById(b.dataset.for);
+    phone.classList.remove('play');
+    void phone.offsetWidth;
+    phone.classList.add('play');
+    phone.querySelectorAll('[data-count]').forEach(count);
+  }));
+})();
+</script>
