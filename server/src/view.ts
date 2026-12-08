@@ -1,7 +1,8 @@
 import { rankOf, suitOf, type Card } from '../../src/engine/cards.ts';
 import { categoryOf } from '../../src/engine/evaluator.ts';
+import type { Variant } from '../../src/engine/variants.ts';
 import { legal, potTotal, type Legal, type LoggedAction, type Street } from './hand.ts';
-import type { Issued, Rules, TableState } from './table.ts';
+import { bombIn, type Issued, type Rules, type TableState } from './table.ts';
 import { registrationOpen, type Level } from './tournament.ts';
 
 export const cardCode = (c: Card): string => '23456789TJQKA'[rankOf(c)]! + 'cdhs'[suitOf(c)]!;
@@ -37,6 +38,7 @@ export interface HandView {
   sbSeat: number;
   bbSeat: number;
   ante: number;
+  bomb: number | null;
   board: string[];
   pot: number;
   currentBet: number;
@@ -103,9 +105,18 @@ export interface TournamentView {
   standings: StandingView[];
 }
 
+export interface BombView {
+  every: number | null;
+  blinds: number;
+  marked: boolean;
+  handsLeft: number | null;
+}
+
 export interface TableView {
   id: string;
   mode: 'cash' | 'tournament';
+  variant: Variant;
+  limit: 'no-limit' | 'pot-limit';
   creatorId: string;
   smallBlind: number;
   bigBlind: number;
@@ -119,6 +130,7 @@ export interface TableView {
   issued: Issued[];
   tournament: TournamentView | null;
   rules: Rules;
+  bomb: BombView;
   groupLink: string | null;
   you: YouView;
 }
@@ -135,6 +147,8 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
   return {
     id: s.id,
     mode: t ? 'tournament' : 'cash',
+    variant: s.variant,
+    limit: s.variant === 'omaha' ? 'pot-limit' : 'no-limit',
     creatorId: s.creatorId,
     smallBlind: s.smallBlind,
     bigBlind: s.bigBlind,
@@ -173,6 +187,7 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
       sbSeat: h.sbSeat,
       bbSeat: h.bbSeat,
       ante: h.ante ?? 0,
+      bomb: h.bomb,
       board: codes(h.board),
       pot: potTotal(h),
       currentBet: h.currentBet,
@@ -193,7 +208,10 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
       shown: Object.fromEntries(
         Object.entries(last.shown).map(([id, cards]) => [
           id,
-          { cards: codes(cards), category: cards.length === 2 && id in last.values ? categoryOf(last.values[id]!) : null },
+          {
+            cards: codes(cards),
+            category: cards.length === last.holes[id]?.length && id in last.values ? categoryOf(last.values[id]!) : null,
+          },
         ]),
       ),
       runs: last.runs && last.runs.map((r) => ({ board: codes(r.board), pots: r.pots })),
@@ -222,6 +240,7 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
       standings: t.standings.map((x) => ({ ...x, name: s.members[x.userId]?.name ?? '' })),
     },
     rules: s.rules,
+    bomb: { every: s.bomb.every, blinds: s.bomb.blinds, marked: s.bomb.marked, handsLeft: t ? null : bombIn(s.bomb) },
     groupLink: s.groupLink,
     you: {
       userId,

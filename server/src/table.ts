@@ -13,7 +13,7 @@ import {
   type TournamentConfig,
 } from './tournament.ts';
 import type { Card } from '../../src/engine/cards.ts';
-import { evaluate } from '../../src/engine/evaluator.ts';
+import { evaluateHand, VARIANTS, type Variant } from '../../src/engine/variants.ts';
 
 export { MAX_BLIND };
 
@@ -25,6 +25,8 @@ export const MAX_ISSUE = 1_000_000_000;
 export const TIME_BANK_MS = 60_000;
 export const BANK_REFILL_MS = 5_000;
 export const NOTIFY_GAP_MS = 3 * 60_000;
+export const MAX_BOMB_EVERY = 100;
+export const MAX_BOMB_BLINDS = 20;
 const ISSUED_KEPT = 30;
 const GROUP_LINK = /^https:\/\/t\.me\/[A-Za-z0-9_+\/-]{1,128}$/;
 
@@ -47,6 +49,13 @@ export interface Rules {
   runItTwice: boolean;
 }
 
+export interface BombPot {
+  every: number | null;
+  blinds: number;
+  marked: boolean;
+  dealt: number;
+}
+
 export interface Issued {
   to: string;
   amount: number;
@@ -67,6 +76,7 @@ export interface TableState {
   id: string;
   creatorId: string;
   createdAt: number;
+  variant: Variant;
   smallBlind: number;
   bigBlind: number;
   helper: boolean;
@@ -81,6 +91,7 @@ export interface TableState {
   issued: Issued[];
   tournament?: Tournament;
   rules: Rules;
+  bomb: BombPot;
   groupLink: string | null;
   chat: ChatLine[];
   notified: Record<string, number>;
@@ -90,13 +101,19 @@ export interface CreateOptions {
   id: string;
   creatorId: string;
   creatorName: string;
+  variant?: Variant;
   smallBlind: number;
   bigBlind: number;
   now: number;
   tournament?: TournamentConfig;
 }
 
-const blind = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 1 && (x as number) <= MAX_BLIND;
+const inRange = (x: unknown, min: number, max: number): x is number =>
+  Number.isSafeInteger(x) && (x as number) >= min && (x as number) <= max;
+
+const blind = (x: unknown): x is number => inRange(x, 1, MAX_BLIND);
+
+export const isVariant = (x: unknown): x is Variant => typeof x === 'string' && Object.hasOwn(VARIANTS, x);
 
 export const validBlinds = (small: unknown, big: unknown): boolean => blind(small) && blind(big) && small <= big;
 
@@ -113,6 +130,7 @@ export function createTable(o: CreateOptions): TableState {
     id: o.id,
     creatorId: o.creatorId,
     createdAt: o.now,
+    variant: o.variant ?? 'holdem',
     smallBlind,
     bigBlind,
     helper: false,
@@ -127,10 +145,19 @@ export function createTable(o: CreateOptions): TableState {
     issued: [],
     ...(o.tournament && { tournament: newTournament(o.tournament) }),
     rules: { straddle: false, runItTwice: !o.tournament },
+    bomb: newBomb(),
     groupLink: null,
     chat: [],
     notified: {},
   };
+}
+
+const newBomb = (): BombPot => ({ every: null, blinds: 2, marked: false, dealt: 0 });
+
+/** Hands to go before the next bomb pot, 0 = the next hand; null when none is due. */
+export function bombIn(b: BombPot): number | null {
+  if (b.marked) return 0;
+  return b.every === null ? null : Math.max(0, b.every - b.dealt - 1);
 }
 
 const newMember = (id: string, name: string): Member => ({
@@ -149,7 +176,9 @@ const newMember = (id: string, name: string): Member => ({
 
 /** Fills in what tables saved by an older version of the server lack. */
 export function restore(s: TableState): TableState {
+  s.variant ??= 'holdem';
   s.rules ??= { straddle: false, runItTwice: !s.tournament };
+  s.bomb ??= newBomb();
   s.groupLink ??= null;
   s.chat ??= [];
   s.notified ??= {};
@@ -161,6 +190,9 @@ export function restore(s: TableState): TableState {
   }
   const h = s.hand;
   if (h) {
+    h.variant ??= 'holdem';
+    h.potLimit ??= false;
+    h.bomb ??= null;
     h.straddleSeat ??= null;
     h.spare ??= [];
     h.aggressor ??= null;
@@ -322,15 +354,17 @@ export class Table {
     if (
       !Array.isArray(which) ||
       which.length < 1 ||
-      which.length > 2 ||
+      which.length > hole.length ||
       new Set(which).size !== which.length ||
-      !which.every((i) => i === 0 || i === 1)
+      !which.every((i) => Number.isInteger(i) && i >= 0 && i < hole.length)
     ) {
       throw new GameError('bad_value');
     }
     const shown = new Set([...(last.shown[userId] ?? []), ...which.map((i: number) => hole[i]!)]);
     last.shown[userId] = hole.filter((c) => shown.has(c));
-    if (shown.size === 2 && last.board.length === 5) last.values[userId] ??= evaluate([...hole, ...last.board]);
+    if (shown.size === hole.length && last.board.length === 5) {
+      last.values[userId] ??= evaluateHand(this.state.variant, hole, last.board);
+    }
   }
 
   rabbit(userId: string): void {
@@ -359,6 +393,23 @@ export class Table {
     if (typeof rules.straddle === 'boolean') r.straddle = rules.straddle;
     if (typeof rules.runItTwice === 'boolean') r.runItTwice = rules.runItTwice;
     if (!r.straddle) for (const m of Object.values(this.state.members)) m.straddle = false;
+  }
+
+  setBomb(by: string, o: { next?: unknown; every?: unknown; blinds?: unknown }): void {
+    this.cashOnly();
+    this.creator(by);
+    const { next, every, blinds } = o;
+    if (next === undefined && every === undefined && blinds === undefined) throw new GameError('bad_value');
+    if (next !== undefined && typeof next !== 'boolean') throw new GameError('bad_value');
+    if (every !== undefined && every !== null && !inRange(every, 1, MAX_BOMB_EVERY)) throw new GameError('bad_value');
+    if (blinds !== undefined && !inRange(blinds, 1, MAX_BOMB_BLINDS)) throw new GameError('bad_value');
+    const b = this.state.bomb;
+    if (next !== undefined) b.marked = next;
+    if (every !== undefined && every !== b.every) {
+      b.every = every as number | null;
+      b.dealt = 0;
+    }
+    if (blinds !== undefined) b.blinds = blinds as number;
   }
 
   setGroup(by: string, link: unknown): void {
@@ -577,12 +628,19 @@ export class Table {
     }
     const after = seated.find((p) => p.seat > s.button) ?? seated[0]!;
     s.button = after.seat;
-    const deck = shuffle(this.random);
+    const deck = shuffle(this.random, VARIANTS[s.variant].deck);
     s.handNo++;
     s.nextHandAt = null;
+    const bomb = !t && bombIn(s.bomb) === 0;
+    if (bomb) {
+      s.bomb.marked = false;
+      s.bomb.dealt = 0;
+    } else s.bomb.dealt++;
     const willing = (key: 'straddle' | 'owes') => seated.filter((p) => s.members[p.userId]![key]).map((p) => p.userId);
     s.hand = startHand(s.handNo, seated, s.button, s.smallBlind, s.bigBlind, deck, now, {
+      variant: s.variant,
       ante: t ? t.config.levels[t.level]!.ante : 0,
+      ...(bomb && { bomb: s.bomb.blinds * s.bigBlind }),
       straddle: s.rules.straddle ? willing('straddle') : [],
       posting: willing('owes'),
       offerTwice: s.rules.runItTwice,
