@@ -1,23 +1,14 @@
 import { authenticate } from './auth.ts';
 import { GameError } from './errors.ts';
+import { CORS, fail, json } from './http.ts';
+import { memory } from './memory/routes.ts';
 import { CryptoRandom, isTableId, randomId } from './random.ts';
 import { validBlinds } from './table.ts';
 import { parseTournament, type TournamentConfig } from './tournament.ts';
 import type { Env } from './table-room.ts';
 
+export { Ledger } from './memory/ledger.ts';
 export { TableRoom } from './table-room.ts';
-
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-  'Access-Control-Max-Age': '86400',
-};
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...CORS } });
-
-const fail = (code: string, status: number): Response => json({ error: code }, status);
 
 async function createTable(request: Request, env: Env): Promise<Response> {
   const auth = request.headers.get('Authorization') ?? '';
@@ -63,6 +54,7 @@ export default {
     if (url.pathname === '/tables') {
       return request.method === 'POST' ? createTable(request, env) : fail('method_not_allowed', 405);
     }
+    if (url.pathname.startsWith('/memory/')) return memory(request, env, url.pathname);
 
     const m = /^\/tables\/([^/]+)(\/ws)?$/.exec(url.pathname);
     if (!m || !isTableId(m[1]!)) return fail('not_found', 404);
