@@ -39,7 +39,7 @@ Multiplayer Texas Hold'em inside the same Mini App. Virtual chips only: no money
 - Chips: only the table creator can issue chips to players. No free rebuys.
 - Blinds set by the creator. Turn timer 30 s, auto-fold (auto-check when checking is free).
 - Equity helper at the table: on or off for everyone, chosen by the creator.
-- Owner win chance: before each hand Sergey's Telegram account (and only it, by user id from server config) may set his chance to win the hand, or leave it off for a fair deal; the server picks the deck accordingly. Sergey has told his friends. Every player sees «На этом столе Сергей может задавать свой шанс» when joining such a table; the value itself is never sent to other clients.
+- Owner win chance: before each hand Sergey's Telegram account (and only it, by user id from server config) may set his chance to win the hand, or leave it off for a fair deal; the server picks the deck accordingly. Sergey has told his friends. Every player sees «На этом столе Сергей может задавать свой шанс» when joining such a table; the value itself is never sent to other clients. The banner is shown in each player's Telegram language (`language_code` from initData): Chinese for zh, Russian for ru, English otherwise.
 - Hosting: Cloudflare Workers + one Durable Object per table, WebSocket, free tier. Bot token as a Cloudflare secret entered by Sergey himself.
 
 Slices:
