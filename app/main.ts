@@ -29,6 +29,8 @@ import {
   type Outcome,
 } from './stats.ts';
 import { mountTrainer } from './trainer-view.ts';
+import { startTable } from './online/env.ts';
+import type { OnlineApi } from './online/view.ts';
 import type { Request, Response, Versus } from './worker.ts';
 
 type Mode = 'random' | 'versus';
@@ -101,6 +103,7 @@ let state = {
 };
 
 let picking = false;
+let online: OnlineApi | null = null;
 let dealt: Target | null = null;
 let handId = newId();
 const store = loadStore(read);
@@ -875,7 +878,7 @@ const trainer = mountTrainer({ root: $('pane-trainer'), card: face, chip, haptic
 
 function syncBackButton(): void {
   if (!tgAtLeast('6.1')) return;
-  if (picking || insightKind || allinFor || !historyEl.hidden) tg!.BackButton?.show();
+  if (online?.isOpen() || picking || insightKind || allinFor || !historyEl.hidden) tg!.BackButton?.show();
   else tg!.BackButton?.hide();
 }
 
@@ -1400,8 +1403,26 @@ historyListEl.addEventListener('click', (event) => {
 });
 
 if (tgAtLeast('6.1')) {
-  tg!.BackButton?.onClick(() => (allinFor ? closeAllin() : insightKind ? closeInsight() : picking ? closePicker() : closeHistory()));
+  tg!.BackButton?.onClick(() =>
+    online?.isOpen() ? online.back() : allinFor ? closeAllin() : insightKind ? closeInsight() : picking ? closePicker() : closeHistory(),
+  );
 }
+
+/* ---------- online play ---------- */
+
+async function openOnline(tableId: string | null = null): Promise<void> {
+  if (!online) {
+    const { mountOnline } = await import('./online/view.ts');
+    online ??= mountOnline({ root: $('online'), haptic, read, write, changed: syncBackButton });
+  }
+  online.open(tableId);
+}
+
+$('open-online').addEventListener('click', () => {
+  haptic.select();
+  if (picking) closePicker();
+  void openOnline();
+});
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   addEventListener('load', () => {
@@ -1413,3 +1434,5 @@ renderSound();
 render();
 recalc();
 openPicker(nextEmpty());
+const invitedTo = startTable();
+if (invitedTo) void openOnline(invitedTo);

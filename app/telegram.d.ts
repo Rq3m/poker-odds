@@ -3,11 +3,14 @@ interface TelegramWebApp {
   expand(): void;
   colorScheme: 'light' | 'dark';
   platform: string;
+  initData?: string;
+  initDataUnsafe?: { start_param?: string };
   isVersionAtLeast?: (version: string) => boolean;
   disableVerticalSwipes?: () => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
   onEvent?: (event: 'themeChanged', handler: () => void) => void;
+  openTelegramLink?: (url: string) => void;
   BackButton?: {
     show(): void;
     hide(): void;
@@ -22,4 +25,10 @@ interface TelegramWebApp {
 
 interface Window {
   Telegram?: { WebApp: TelegramWebApp };
+}
+
+interface ImportMetaEnv {
+  readonly VITE_SERVER_URL?: string;
+  readonly VITE_TG_BOT?: string;
+  readonly VITE_TG_APP?: string;
 }
