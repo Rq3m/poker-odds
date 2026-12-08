@@ -60,7 +60,7 @@ export class Room {
       case 'leave':
         return t.leave(userId, now);
       case 'sitOut':
-        return t.sitOut(userId);
+        return t.sitOut(userId, now);
       case 'sitIn':
         return t.sitIn(userId, now);
       case 'act':
@@ -77,7 +77,7 @@ export class Room {
       case 'start':
         return t.start(userId, now);
       case 'pause':
-        return t.pause(userId);
+        return t.pause(userId, now);
       default:
         throw new GameError('unknown_message');
     }

@@ -99,7 +99,7 @@ describe('hands start and the button moves', () => {
   it('pause lets the current hand finish and deals no more', () => {
     const t = makeTable({ players: ['c', 'a'], chips: 100 });
     t.start(CREATOR, 0);
-    t.pause(CREATOR);
+    t.pause(CREATOR, 0);
     expect(t.state.hand).not.toBeNull();
     t.act(toAct(t), 'fold', undefined, 0);
     expect(t.nextWake()).toBeNull();
@@ -129,7 +129,7 @@ describe('hands start and the button moves', () => {
 
   it('sit out skips the player from the next hand, sit in brings them back', () => {
     const t = makeTable({ players: ['c', 'a', 'b'], chips: 1000 });
-    t.sitOut('b');
+    t.sitOut('b', 0);
     t.start(CREATOR, 0);
     expect(hand(t).players.map((p) => p.userId)).toEqual(['c', 'a']);
     t.sitIn('b', 0);

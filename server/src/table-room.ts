@@ -4,6 +4,7 @@ import { GameError } from './errors.ts';
 import { CryptoRandom } from './random.ts';
 import { errorMessage, parseMessage, Room, type Peer } from './room.ts';
 import { createTable, MAX_SEATS, type TableState } from './table.ts';
+import type { TournamentConfig } from './tournament.ts';
 
 export interface Env {
   TABLES: DurableObjectNamespace<TableRoom>;
@@ -13,10 +14,12 @@ export interface Env {
 
 export interface TableInfo {
   id: string;
+  mode: 'cash' | 'tournament';
   smallBlind: number;
   bigBlind: number;
   seated: number;
   maxSeats: number;
+  tournament: { status: 'registering' | 'running' | 'finished'; startingStack: number; entrants: number } | null;
 }
 
 interface Attachment {
@@ -41,7 +44,14 @@ export class TableRoom extends DurableObject<Env> {
     return new Room(state, new CryptoRandom());
   }
 
-  async create(init: { id: string; creatorId: string; creatorName: string; smallBlind: number; bigBlind: number }) {
+  async create(init: {
+    id: string;
+    creatorId: string;
+    creatorName: string;
+    smallBlind: number;
+    bigBlind: number;
+    tournament?: TournamentConfig;
+  }) {
     if (this.room) throw new Error('table exists');
     this.room = this.open(createTable({ ...init, now: Date.now() }));
     await this.ctx.storage.put(KEY, this.room.state);
@@ -50,12 +60,21 @@ export class TableRoom extends DurableObject<Env> {
   async info(): Promise<TableInfo | null> {
     const s = this.room?.state;
     if (!s) return null;
+    const t = s.tournament;
     return {
       id: s.id,
+      mode: t ? 'tournament' : 'cash',
       smallBlind: s.smallBlind,
       bigBlind: s.bigBlind,
       seated: s.seats.filter(Boolean).length,
       maxSeats: MAX_SEATS,
+      tournament: t
+        ? {
+            status: t.status,
+            startingStack: t.config.startingStack,
+            entrants: t.status === 'registering' ? s.seats.filter(Boolean).length : t.entrants.length,
+          }
+        : null,
     };
   }
 
