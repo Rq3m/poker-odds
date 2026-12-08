@@ -29,3 +29,23 @@ Only Sergey uses it. No real money features, no poker-site integration, no scree
    - Storage: one versioned localStorage document (`poker-odds:data`, v2) with the history and the evenings; the slice 4–6 history array is migrated on first load and left in place. No Telegram CloudStorage: nothing leaves the phone.
    - «Тренажёр»: seeded random spots (hero from the loose range, 1–4 opponents, street, sometimes dead cards and villain actions, pot and call for call/fold questions), obvious spots mostly filtered out; guess the equity (slider, ±1) or call/fold; exact answer from the engine, error in pp, points, streak per sitting, all-time average error.
 8. Later: text input in bot chat (the bot is @TERN_TUAPSE_BOT, backend belongs to the Tern project), server deployment.
+
+## Online poker with friends (agreed 2026-12-08)
+
+Multiplayer Texas Hold'em inside the same Mini App. Virtual chips only: no money, no buying or withdrawing chips.
+
+- Up to 9 players per table; join by invite link (Mini App `startapp` parameter). Players are identified by their Telegram account (`initData` checked on the server), no registration.
+- Server-authoritative: the server shuffles and deals, each client receives only its own hole cards. Betting, main and side pots, showdown with our evaluator.
+- Chips: only the table creator can issue chips to players. No free rebuys.
+- Blinds set by the creator. Turn timer 30 s, auto-fold (auto-check when checking is free).
+- Equity helper at the table: on or off for everyone, chosen by the creator.
+- Owner win chance: on hold until Sergey decides after testing; not built. If it comes back, it comes together with a notice visible to every player at the table.
+- Hosting: Cloudflare Workers + one Durable Object per table, WebSocket, free tier. Bot token as a Cloudflare secret entered by Sergey himself.
+
+Slices:
+
+9. Game server: Worker + Durable Object, table state machine, dealing, betting, side pots, showdown, chips issued by the creator, initData auth. Runs locally with `wrangler dev`; heavy tests incl. all-ins and side pots.
+10. Table UI in the Mini App: lobby, create table, invite link, seats, «Фолд · Чек/Колл · Рейз», timer, helper, chip issuing for the creator.
+11. Launch: Sergey creates a free Cloudflare account and enters the token himself; deploy; test with friends.
+12. Tournament: equal stacks, rising blinds, play to the last player, final standings.
+
