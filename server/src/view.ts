@@ -2,6 +2,7 @@ import { rankOf, suitOf, type Card } from '../../src/engine/cards.ts';
 import { categoryOf } from '../../src/engine/evaluator.ts';
 import { legal, potTotal, type Legal, type LoggedAction, type Street } from './hand.ts';
 import type { Issued, TableState } from './table.ts';
+import { registrationOpen, type Level } from './tournament.ts';
 
 export const cardCode = (c: Card): string => '23456789TJQKA'[rankOf(c)]! + 'cdhs'[suitOf(c)]!;
 const codes = (cards: readonly Card[]): string[] => cards.map(cardCode);
@@ -32,6 +33,7 @@ export interface HandView {
   button: number;
   sbSeat: number;
   bbSeat: number;
+  ante: number;
   board: string[];
   pot: number;
   currentBet: number;
@@ -58,8 +60,37 @@ export interface YouView {
   legal: Legal | null;
 }
 
+export interface StandingView {
+  place: number;
+  userId: string;
+  name: string;
+  hands: number;
+  bustedAt: number | null;
+  handId: number | null;
+}
+
+export interface TournamentView {
+  status: 'registering' | 'running' | 'paused' | 'finished';
+  startingStack: number;
+  levels: Level[];
+  levelMinutes: number | null;
+  levelHands: number | null;
+  lateRegLevels: number;
+  registrationOpen: boolean;
+  level: number;
+  levelEndsAt: number | null;
+  levelLeftMs: number | null;
+  levelHandsLeft: number | null;
+  entrants: number;
+  playersLeft: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  standings: StandingView[];
+}
+
 export interface TableView {
   id: string;
+  mode: 'cash' | 'tournament';
   creatorId: string;
   smallBlind: number;
   bigBlind: number;
@@ -71,6 +102,7 @@ export interface TableView {
   lastHand: LastHandView | null;
   nextHandAt: number | null;
   issued: Issued[];
+  tournament: TournamentView | null;
   you: YouView;
 }
 
@@ -80,9 +112,11 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
   const chipsOf = (id: string): number => handPlayer(id)?.stack ?? s.members[id]?.chips ?? 0;
   const me = s.members[userId];
   const myIdx = h ? h.players.findIndex((p) => p.userId === userId) : -1;
+  const t = s.tournament ?? null;
 
   return {
     id: s.id,
+    mode: t ? 'tournament' : 'cash',
     creatorId: s.creatorId,
     smallBlind: s.smallBlind,
     bigBlind: s.bigBlind,
@@ -117,6 +151,7 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
       button: h.button,
       sbSeat: h.sbSeat,
       bbSeat: h.bbSeat,
+      ante: h.ante ?? 0,
       board: codes(h.board),
       pot: potTotal(h),
       currentBet: h.currentBet,
@@ -139,6 +174,27 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
     },
     nextHandAt: s.running ? s.nextHandAt : null,
     issued: s.issued,
+    tournament: t && {
+      status: t.status === 'running' && !s.running ? 'paused' : t.status,
+      startingStack: t.config.startingStack,
+      levels: t.config.levels,
+      levelMinutes: t.config.levelMinutes,
+      levelHands: t.config.levelHands,
+      lateRegLevels: t.config.lateRegLevels,
+      registrationOpen: registrationOpen(t),
+      level: t.level,
+      levelEndsAt: t.levelEndsAt,
+      levelLeftMs: t.levelLeftMs,
+      levelHandsLeft:
+        t.config.levelHands === null || t.level === t.config.levels.length - 1
+          ? null
+          : Math.max(0, t.config.levelHands - t.handsInLevel),
+      entrants: t.entrants.length,
+      playersLeft: t.entrants.length - t.standings.filter((x) => x.bustedAt !== null).length,
+      startedAt: t.startedAt,
+      finishedAt: t.finishedAt,
+      standings: t.standings.map((x) => ({ ...x, name: s.members[x.userId]?.name ?? '' })),
+    },
     you: {
       userId,
       isCreator: userId === s.creatorId,

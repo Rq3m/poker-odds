@@ -1,6 +1,8 @@
 import { authenticate } from './auth.ts';
+import { GameError } from './errors.ts';
 import { CryptoRandom, isTableId, randomId } from './random.ts';
 import { validBlinds } from './table.ts';
+import { parseTournament, type TournamentConfig } from './tournament.ts';
 import type { Env } from './table-room.ts';
 
 export { TableRoom } from './table-room.ts';
@@ -22,14 +24,23 @@ async function createTable(request: Request, env: Env): Promise<Response> {
   const user = auth.startsWith('tma ') ? await authenticate(auth.slice(4), env, Date.now()) : null;
   if (!user) return fail('unauthorized', 401);
 
-  let body: { smallBlind?: unknown; bigBlind?: unknown };
+  let body: { smallBlind?: unknown; bigBlind?: unknown; tournament?: unknown };
   try {
     body = await request.json();
   } catch {
     return fail('bad_message', 400);
   }
-  const smallBlind = body?.smallBlind ?? 1;
-  const bigBlind = body?.bigBlind ?? 2;
+  let tournament: TournamentConfig | undefined;
+  if (body?.tournament !== undefined) {
+    try {
+      tournament = parseTournament(body.tournament);
+    } catch (e) {
+      if (e instanceof GameError) return fail(e.code, 400);
+      throw e;
+    }
+  }
+  const smallBlind = tournament ? tournament.levels[0]!.small : (body?.smallBlind ?? 1);
+  const bigBlind = tournament ? tournament.levels[0]!.big : (body?.bigBlind ?? 2);
   if (!validBlinds(smallBlind, bigBlind)) return fail('bad_blinds', 400);
 
   const id = randomId(new CryptoRandom());
@@ -39,6 +50,7 @@ async function createTable(request: Request, env: Env): Promise<Response> {
     creatorName: user.name,
     smallBlind: smallBlind as number,
     bigBlind: bigBlind as number,
+    tournament,
   });
   return json({ id }, 201);
 }

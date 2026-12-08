@@ -113,4 +113,48 @@ check(true, 'ping/pong');
 for (const p of [host, a, b, unauth]) p.ws.close();
 console.log(`table ${id}: all good`);
 
+const tCreated = await fetch(`${base}/tables`, {
+  method: 'POST',
+  headers: { Authorization: 'tma dev:1:Host', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ tournament: { preset: 'fast', startingStack: 1000, levelHands: 1 } }),
+});
+check(tCreated.status === 201, 'create tournament');
+const tid = ((await tCreated.json()) as { id: string }).id;
+const tInfo = (await (await fetch(`${base}/tables/${tid}`)).json()) as { mode: string; tournament: { status: string } };
+check(tInfo.mode === 'tournament' && tInfo.tournament.status === 'registering', 'tournament info: registering');
+
+const entrants = ['1', '2', '3'].map((n) => new Player(n, tid));
+for (const p of entrants) await p.open();
+for (const [seat, p] of entrants.entries()) p.send({ t: 'sit', seat });
+const [th] = entrants as [Player, ...Player[]];
+const from = th.inbox.length;
+th.send({ t: 'issue', userId: '2', amount: 100 });
+check((await th.until((m) => m.t === 'error', from)).code === 'cash_only', 'no chip issuing in a tournament');
+th.send({ t: 'start' });
+const started = await th.until((m) => m.t === 'state' && m.table.tournament?.status === 'running');
+check(
+  started.table.seats.filter(Boolean).every((s: any) => s.chips + s.bet === 1000 - (started.table.hand?.ante ?? 0)),
+  'everyone starts with the same stack',
+);
+for (let i = 0; i < 2000 && th.state.tournament.status !== 'finished'; i++) {
+  const p = entrants.find((q) => q.state.you.legal);
+  if (!p) {
+    await sleep(50);
+    continue;
+  }
+  const n = p.inbox.length;
+  p.send({ t: 'act', action: 'allin' });
+  await p.until((m) => m.t === 'state', n, 10_000);
+}
+for (const p of entrants) await p.until((m) => m.t === 'state' && m.table.tournament.status === 'finished', 0, 30_000);
+const standings = entrants[1]!.state.tournament.standings as { place: number; userId: string }[];
+check(standings.length === 3 && standings[0]!.place === 1, 'final standings sent to everyone');
+const winner = entrants[0]!.state.members.find((m: any) => m.userId === standings[0]!.userId);
+check(winner.chips === 3000, 'the winner has all the chips');
+const late = entrants[2]!.inbox.length;
+entrants[2]!.send({ t: 'sit', seat: 7 });
+check((await entrants[2]!.until((m) => m.t === 'error', late)).code === 'tournament_over', 'the finished table is read-only');
+for (const p of entrants) p.ws.close();
+console.log(`tournament ${tid}: all good`);
+
 export {};

@@ -55,6 +55,7 @@ export interface HandState {
   sbSeat: number;
   bbSeat: number;
   bigBlind: number;
+  ante: number;
   players: HandPlayer[];
   board: Card[];
   rest: Card[];
@@ -85,6 +86,7 @@ export function startHand(
   bigBlind: number,
   deck: readonly Card[],
   now: number,
+  ante = 0,
 ): HandState {
   const n = seated.length;
   if (n < 2) throw new GameError('not_enough_players');
@@ -111,6 +113,7 @@ export function startHand(
     sbSeat: players[sbIdx]!.seat,
     bbSeat: players[bbIdx]!.seat,
     bigBlind,
+    ante,
     players,
     board: [],
     rest: deck.slice(2 * n, 2 * n + 5),
@@ -122,6 +125,14 @@ export function startHand(
     log: [],
     result: null,
   };
+  if (ante > 0) {
+    for (const p of players) {
+      const x = Math.min(ante, p.stack);
+      p.stack -= x;
+      p.committed += x;
+      if (p.stack === 0) p.allIn = true;
+    }
+  }
   put(players[sbIdx]!, smallBlind);
   h.log.push({ seat: players[sbIdx]!.seat, street: 'preflop', action: 'sb', to: players[sbIdx]!.bet });
   put(players[bbIdx]!, bigBlind);
