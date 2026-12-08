@@ -6,6 +6,8 @@ export type ActionKind = 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin';
 export interface SeatView {
   userId: string;
   name: string;
+  /** Telegram profile photo, null when there is none. */
+  photo: string | null;
   chips: number;
   online: boolean;
   sittingOut: boolean;

@@ -33,6 +33,7 @@ const GROUP_LINK = /^https:\/\/t\.me\/[A-Za-z0-9_+\/-]{1,128}$/;
 export interface Member {
   id: string;
   name: string;
+  photo?: string;
   chips: number;
   seat: number | null;
   sittingOut: boolean;
@@ -160,9 +161,10 @@ export function bombIn(b: BombPot): number | null {
   return b.every === null ? null : Math.max(0, b.every - b.dealt - 1);
 }
 
-const newMember = (id: string, name: string): Member => ({
+const newMember = (id: string, name: string, photo?: string): Member => ({
   id,
   name,
+  ...(photo && { photo }),
   chips: 0,
   seat: null,
   sittingOut: false,
@@ -252,15 +254,17 @@ export class Table {
     return !!h && h.players.some((p) => p.userId === userId);
   }
 
-  join(userId: string, name: string): void {
+  join(userId: string, name: string, photo?: string): void {
     const m = this.state.members[userId];
     if (m?.kicked) throw new GameError('kicked');
     if (m) {
       m.name = name;
+      if (photo) m.photo = photo;
+      else delete m.photo;
       return;
     }
     if (Object.keys(this.state.members).length >= MAX_MEMBERS) throw new GameError('table_full');
-    this.state.members[userId] = newMember(userId, name);
+    this.state.members[userId] = newMember(userId, name, photo);
   }
 
   sit(userId: string, seat: unknown, now: number): void {

@@ -49,6 +49,21 @@ describe('initData', () => {
   });
 });
 
+describe('photo_url', () => {
+  const withPhoto = (photo_url: unknown) => sign({ auth_date: '100', user: JSON.stringify({ id: 42, first_name: 'Серж', photo_url }) });
+
+  it('keeps an https photo of the user', async () => {
+    const url = 'https://t.me/i/userpic/320/abc_DEF-123.jpg';
+    expect(await verifyInitData(withPhoto(url), TOKEN, 100)).toEqual({ id: '42', name: 'Серж', photo: url });
+  });
+
+  it('drops anything that is not a plain https link, the login still works', async () => {
+    for (const bad of ['http://t.me/i/userpic/1.jpg', 'javascript:alert(1)', 'https://x.y/a b.jpg', 'https://x.y/"onerror', `https://x.y/${'a'.repeat(600)}`, 42, null]) {
+      expect(await verifyInitData(withPhoto(bad), TOKEN, 100)).toEqual({ id: '42', name: 'Серж' });
+    }
+  });
+});
+
 describe('authenticate', () => {
   const now = (AUTH_DATE + 10) * 1000;
 

@@ -24,6 +24,7 @@ import {
 const seat = (userId: string, over: Partial<SeatView> = {}): SeatView => ({
   userId,
   name: `P${userId}`,
+  photo: null,
   chips: 1000,
   online: true,
   sittingOut: false,
@@ -268,7 +269,7 @@ describe('actions', () => {
   it('offers check, call or a call for everything', () => {
     expect(passiveMove({ canCheck: true, toCall: 0, canRaise: true, minRaiseTo: 10, maxRaiseTo: 500 }, 500)).toEqual({ action: 'check', label: 'Чек' });
     expect(passiveMove({ canCheck: false, toCall: 40, canRaise: true, minRaiseTo: 80, maxRaiseTo: 500 }, 460)).toEqual({ action: 'call', label: 'Колл', amount: 40, allIn: false });
-    expect(passiveMove({ canCheck: false, toCall: 300, canRaise: false, minRaiseTo: 300, maxRaiseTo: 300 }, 300)).toMatchObject({ label: 'Колл ва-банк', allIn: true });
+    expect(passiveMove({ canCheck: false, toCall: 300, canRaise: false, minRaiseTo: 300, maxRaiseTo: 300 }, 300)).toMatchObject({ label: 'Колл олл-ин', allIn: true });
   });
 
   it('builds raise presets from the pot, inside the legal range', () => {
@@ -277,8 +278,8 @@ describe('actions', () => {
     expect(o).toMatchObject({ min: 20, max: 1000, bet: false, step: 5 });
     expect(o.presets).toEqual([
       { label: '½ банка', to: 25 },
-      { label: 'банк', to: 35 },
-      { label: 'ва-банк', to: 1000 },
+      { label: 'Банк', to: 35 },
+      { label: 'Олл-ин', to: 1000 },
     ]);
   });
 
@@ -306,7 +307,7 @@ describe('actions', () => {
     const short = table({ you: { ...table().you, legal: { canCheck: false, toCall: 10, canRaise: true, minRaiseTo: 20, maxRaiseTo: 30 } } });
     expect(raiseOptions(short)!.presets).toEqual([
       { label: '½ банка', to: 25 },
-      { label: 'ва-банк', to: 30 },
+      { label: 'Олл-ин', to: 30 },
     ]);
     expect(raiseOptions(table({ you: { ...table().you, legal: { canCheck: false, toCall: 10, canRaise: false, minRaiseTo: 20, maxRaiseTo: 1000 } } }))).toBeNull();
     expect(raiseOptions(table({ you: { ...table().you, legal: null } }))).toBeNull();
