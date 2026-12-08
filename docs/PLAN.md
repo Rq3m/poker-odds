@@ -44,8 +44,32 @@ Multiplayer Texas Hold'em inside the same Mini App. Virtual chips only: no money
 
 Slices:
 
-9. Game server: Worker + Durable Object, table state machine, dealing, betting, side pots, showdown, chips issued by the creator, initData auth. Runs locally with `wrangler dev`; heavy tests incl. all-ins and side pots.
+9. Done: game server: Worker + Durable Object, table state machine, dealing, betting, side pots, showdown, chips issued by the creator, initData auth. Runs locally with `wrangler dev`; heavy tests incl. all-ins and side pots.
 10. Done: table UI in the Mini App: lobby, create table, invite link, seats, «Фолд · Чек/Колл · Рейз», timer, helper, chip issuing for the creator.
-11. Launch: Sergey creates a free Cloudflare account and enters the token himself; deploy; test with friends.
-12. Tournament: equal stacks, rising blinds, play to the last player, final standings.
+11. Done (2026-12-08): server at `poker-server.rq3m-poker.workers.dev`, bot token as a Cloudflare secret, bot's main Mini App set in BotFather, invites `t.me/TERN_TUAPSE_BOT?startapp=<table>`. First test with friends: works, but feels static and jerky.
+12. Done (server; UI pending): tournament: equal stacks, rising blinds, play to the last player, final standings.
+
+## Online, round 2 (agreed 2026-12-08, from Sergey's two surveys)
+
+Russian only for now. Sergey plays on new and old iPhones and on Mac.
+
+13. Live table (Mini App, plus a photo field from the server):
+    - smooth animations at a calm pace;
+    - cards fly from the deck; own cards lie face down, a tap flips them, another tap hides them;
+    - flop lands as a fan; bets fly from the player as chips coloured by value; street bets slide into the pot; the pot slides to the winner;
+    - all-in: every hand is revealed, each player's chance in % updates card by card, the screen dims with a pulse and vibration;
+    - turn timer as a ring around the avatar; haptics on my turn, in the last 5 s, and on bets; sounds on by default;
+    - dark premium table; Telegram photos as avatars; online is the first screen and the calculator second;
+    - raise with ½ pot / pot / all-in buttons plus a slider; label of my current hand; pre-actions «Чек/Фолд» and «Колл любой»; evening summary;
+    - a few card backs and felts to choose from; portrait and landscape; the helper at the table shows only the %; hand-rankings cheat sheet.
+14. Table rules:
+    - run it twice by agreement; straddle if the creator enabled it; show one or both cards or muck after winning; rabbit hunt for the player who folded;
+    - join from the next hand; spectators see only the board; players pick a free seat;
+    - creator can pause, kick a player and take back chips;
+    - on disconnect: check/fold and keep the seat; «Отошёл»; time bank; «Твой ход» from the bot.
+15. Talk: emoji reactions, quick phrases, chat, throwing items (tomato, flower…), button to call the Telegram group.
+16. Modes: Omaha (4 cards), short deck (6+), bomb pot.
+17. Memory: list of my tables, standing Friday table, rating all-time and monthly, achievements (rare hands, win streaks, successful bluff, funny ones), player stats visible to everyone, send a hand to a Telegram chat.
+
+Running in parallel: 13 (Mini App), server part of 14 and 15, engine rules of 16. UI of 14–16 and all of 17 follow.
 
