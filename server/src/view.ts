@@ -1,7 +1,7 @@
 import { rankOf, suitOf, type Card } from '../../src/engine/cards.ts';
 import { categoryOf } from '../../src/engine/evaluator.ts';
 import { legal, potTotal, type Legal, type LoggedAction, type Street } from './hand.ts';
-import type { Issued, TableState } from './table.ts';
+import type { Issued, Rules, TableState } from './table.ts';
 import { registrationOpen, type Level } from './tournament.ts';
 
 export const cardCode = (c: Card): string => '23456789TJQKA'[rankOf(c)]! + 'cdhs'[suitOf(c)]!;
@@ -18,6 +18,9 @@ export interface SeatView {
   folded: boolean;
   allIn: boolean;
   bet: number;
+  timeBank: number;
+  straddle: boolean;
+  owesBlind: boolean;
 }
 
 export interface MemberView {
@@ -40,7 +43,16 @@ export interface HandView {
   currentBet: number;
   toActSeat: number | null;
   deadline: number | null;
+  timeBank: boolean;
+  pausedLeft: number | null;
+  straddleSeat: number | null;
+  runItTwice: Record<string, boolean | null> | null;
   actions: LoggedAction[];
+}
+
+export interface RunView {
+  board: string[];
+  pots: { amount: number; winners: string[] }[];
 }
 
 export interface LastHandView {
@@ -49,7 +61,8 @@ export interface LastHandView {
   byFold: boolean;
   pots: { amount: number; winners: string[]; eligible: string[] }[];
   delta: Record<string, number>;
-  shown: Record<string, { cards: string[]; category: number }>;
+  shown: Record<string, { cards: string[]; category: number | null }>;
+  runs: RunView[] | null;
 }
 
 export interface YouView {
@@ -59,6 +72,8 @@ export interface YouView {
   chips: number;
   hole: string[] | null;
   legal: Legal | null;
+  canRabbit: boolean;
+  rabbit: string[] | null;
 }
 
 export interface StandingView {
@@ -104,6 +119,8 @@ export interface TableView {
   nextHandAt: number | null;
   issued: Issued[];
   tournament: TournamentView | null;
+  rules: Rules;
+  groupLink: string | null;
   you: YouView;
 }
 
@@ -114,6 +131,7 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
   const me = s.members[userId];
   const myIdx = h ? h.players.findIndex((p) => p.userId === userId) : -1;
   const t = s.tournament ?? null;
+  const last = s.lastHand;
 
   return {
     id: s.id,
@@ -138,6 +156,9 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
         folded: p?.folded ?? false,
         allIn: p?.allIn ?? false,
         bet: p?.bet ?? 0,
+        timeBank: m.bank,
+        straddle: m.straddle,
+        owesBlind: m.owes,
       };
     }),
     members: Object.values(s.members).map((m) => ({
@@ -158,21 +179,26 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
       pot: potTotal(h),
       currentBet: h.currentBet,
       toActSeat: h.toAct === null ? null : h.players[h.toAct]!.seat,
-      deadline: h.deadline,
+      deadline: h.pausedAt === null ? h.deadline : null,
+      timeBank: h.bankFrom !== null,
+      pausedLeft: h.pausedAt !== null && h.deadline !== null ? Math.max(0, h.deadline - h.pausedAt) : null,
+      straddleSeat: h.straddleSeat,
+      runItTwice: h.votes,
       actions: h.log,
     },
-    lastHand: s.lastHand && {
-      id: s.lastHand.id,
-      board: codes(s.lastHand.board),
-      byFold: s.lastHand.byFold,
-      pots: s.lastHand.pots,
-      delta: s.lastHand.delta,
+    lastHand: last && {
+      id: last.id,
+      board: codes(last.board),
+      byFold: last.byFold,
+      pots: last.pots,
+      delta: last.delta,
       shown: Object.fromEntries(
-        Object.entries(s.lastHand.shown).map(([id, cards]) => [
+        Object.entries(last.shown).map(([id, cards]) => [
           id,
-          { cards: codes(cards), category: categoryOf(s.lastHand!.values[id]!) },
+          { cards: codes(cards), category: cards.length === 2 && id in last.values ? categoryOf(last.values[id]!) : null },
         ]),
       ),
+      runs: last.runs && last.runs.map((r) => ({ board: codes(r.board), pots: r.pots })),
     },
     nextHandAt: s.running ? s.nextHandAt : null,
     issued: s.issued,
@@ -197,13 +223,17 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
       finishedAt: t.finishedAt,
       standings: t.standings.map((x) => ({ ...x, name: s.members[x.userId]?.name ?? '' })),
     },
+    rules: s.rules,
+    groupLink: s.groupLink,
     you: {
       userId,
       isCreator: userId === s.creatorId,
       seat: me?.seat ?? null,
       chips: chipsOf(userId),
       hole: myIdx >= 0 ? codes(h!.players[myIdx]!.hole) : null,
-      legal: h && myIdx >= 0 && h.toAct === myIdx ? legal(h, myIdx) : null,
+      legal: h && myIdx >= 0 && h.toAct === myIdx && h.pausedAt === null ? legal(h, myIdx) : null,
+      canRabbit: !!last && last.rabbit.length > 0 && last.folded.includes(userId),
+      rabbit: last?.rabbitFor.includes(userId) ? codes(last.rabbit) : null,
     },
   };
 }

@@ -96,15 +96,16 @@ describe('hands start and the button moves', () => {
     expect(t.state.hand!.id).toBe(2);
   });
 
-  it('pause lets the current hand finish and deals no more', () => {
+  it('pause between hands deals no more until the creator resumes', () => {
     const t = makeTable({ players: ['c', 'a'], chips: 100 });
     t.start(CREATOR, 0);
-    t.pause(CREATOR, 0);
-    expect(t.state.hand).not.toBeNull();
     t.act(toAct(t), 'fold', undefined, 0);
+    t.pause(CREATOR, 0);
     expect(t.nextWake()).toBeNull();
     t.tick(HAND_PAUSE_MS * 10);
     expect(t.state.hand).toBeNull();
+    t.start(CREATOR, HAND_PAUSE_MS * 10);
+    expect(t.state.hand!.id).toBe(2);
   });
 
   it('a busted player is not dealt in until the creator issues more chips', () => {
@@ -191,6 +192,12 @@ describe('chips', () => {
         }
         now += HAND_PAUSE_MS;
         t.tick(now);
+        continue;
+      }
+      if (h.votes) {
+        const voter = Object.keys(h.votes).find((id) => h.votes![id] === null)!;
+        if (r.int(4) === 0) t.tick(h.deadline!);
+        else t.vote(voter, r.int(3) > 0, now);
         continue;
       }
       const i = h.toAct!;
