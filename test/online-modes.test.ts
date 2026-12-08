@@ -138,8 +138,8 @@ describe('my hand by the table’s rules', () => {
   it('Omaha waits for the flop and then plays exactly two of mine', () => {
     expect(madeHand('omaha', ['Ah', 'Kh', 'Qd', 'Jd'], [])).toBe('Сыграют две твои и три общие');
     expect(madeHand('omaha', ['Jc', 'Qd', '4s', '5s'], ['Th', '9h', '8c', '2d'])).toBe('Стрит до дамы');
-    expect(madeHand('omaha', ['Ah', 'Kd', 'Qc', '2s'], ['Th', '9h', '8h', '7h'])).toBe('Старшая карта — туз');
-    expect(madeHand('omaha', ['Ah', 'Kh', 'Qd', 'Jd'], ['Th', '9h', '2h'])).toBe('Флеш до туза');
+    expect(madeHand('omaha', ['Ah', 'Kd', 'Qc', '2s'], ['Th', '9h', '8h', '7h'])).toBe('Старшая карта, туз');
+    expect(madeHand('omaha', ['Ah', 'Kh', 'Qd', 'Jd'], ['Th', '9h', '2h'])).toBe('Флеш, старший туз');
   });
 
   it('short deck and Hold’em', () => {
@@ -214,7 +214,7 @@ describe('bomb pot', () => {
   });
 
   it('the felt says when it is on', () => {
-    expect(bombTag(after(20))).toBe('Бомб-пот · по 20');
+    expect(bombTag(after(20))).toBe('Бомб-пот');
     expect(bombTag(omaha({ hand: null, bomb: { every: 10, blinds: 2, marked: false, handsLeft: 0 } }))).toBe('Следующая — бомб-пот');
     expect(bombTag(omaha({ hand: null, bomb: { every: 10, blinds: 2, marked: false, handsLeft: 4 } }))).toBe('');
     expect(bombTag(omaha({ hand: null, mode: 'tournament' }))).toBe('');

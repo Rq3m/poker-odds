@@ -1,9 +1,8 @@
 import { fromCode } from '../../src/engine/cards.ts';
 import { categoryOf } from '../../src/engine/evaluator.ts';
-import { handName } from '../../src/engine/names.ts';
 import { evaluateHand, VARIANTS, type Variant } from '../../src/engine/variants.ts';
 import { esc } from './draw.ts';
-import { handLabel } from './label.ts';
+import { handLabel, valueLabel } from './label.ts';
 import type { ClientFrame, TableView } from './protocol.ts';
 import { chipsText } from './state.ts';
 
@@ -38,7 +37,7 @@ export function variantPicker(selected: Variant): string {
 
 export function variantBadge(t: TableView): string {
   const badge = VARIANT_INFO[variantOf(t)].badge;
-  return badge ? ` <em class="mode">${badge}</em>` : '';
+  return badge ? `<em class="mode">${badge}</em>` : '';
 }
 
 /** What my cards make, by the table's rules. Omaha says nothing of a hand before the flop: it needs the board. */
@@ -46,7 +45,7 @@ export function madeHand(variant: Variant, hole: readonly string[], board: reado
   if (hole.length < 2) return '';
   if (variant === 'holdem') return handLabel([...hole, ...board]);
   if (variant === 'omaha' && board.length < 3) return 'Сыграют две твои и три общие';
-  return handName(evaluateHand(variant, hole.map(fromCode), board.map(fromCode)));
+  return valueLabel(evaluateHand(variant, hole.map(fromCode), board.map(fromCode)));
 }
 
 /* ---------- hand rankings ---------- */
@@ -108,7 +107,7 @@ export function rankRowOf(variant: Variant, hole: readonly string[] | null | und
 export const RANKS_SUB: Record<Variant, string> = {
   holdem: 'Сверху самая сильная. Из 7 карт берутся лучшие 5',
   omaha: 'Сверху самая сильная. Ровно 2 карты с руки и 3 со стола',
-  shortdeck: 'Короткая колода: порядок не как в холдеме',
+  shortdeck: 'Сверху самая сильная. Флеш выше фулл-хауса, тройка выше стрита',
 };
 
 export const RANKS_NOTE: Record<Variant, string> = {
@@ -135,7 +134,7 @@ const cashTable = (t: TableView) => t.mode !== 'tournament' && !!t.bomb;
 
 /** A line on the felt: this hand is a bomb pot, or the next one will be. */
 export function bombTag(t: TableView): string {
-  if (t.hand?.bomb) return `Бомб-пот · по ${chipsText(t.hand.bomb)}`;
+  if (t.hand?.bomb) return 'Бомб-пот';
   if (!t.hand && cashTable(t) && t.bomb!.handsLeft === 0) return 'Следующая — бомб-пот';
   return '';
 }

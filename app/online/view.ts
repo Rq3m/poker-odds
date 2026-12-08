@@ -502,12 +502,10 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       return `${calc}<h2>Покер</h2>${dev}${sound}`;
     }
     const seated = t.seats.filter(Boolean).length;
-    const link =
-      os!.phase === 'open'
-        ? `${seated} ${playersWord(seated)} · ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}`
-        : '<i class="spin"></i>переподключаюсь…';
+    const who = variantBadge(t) || `${seated} ${playersWord(seated)} · `;
+    const link = os!.phase === 'open' ? `${who}${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}` : '<i class="spin"></i>переподключаюсь…';
     return `${calc}
-      <div class="otitle"><b>Стол${variantBadge(t)}${t.running ? '' : ' <em>пауза</em>'}</b><span>${link}</span></div>
+      <div class="otitle"><b>Стол${t.running ? '' : ' <em>пауза</em>'}</b><span>${link}</span></div>
       ${sound}
       <button class="ib" type="button" data-do="invite" aria-label="Позвать друзей"><svg><use href="#i-invite" /></svg></button>
       <button class="ib" type="button" data-do="menu" aria-label="Стол, игроки и настройки"><svg><use href="#i-menu" /></svg></button>`;

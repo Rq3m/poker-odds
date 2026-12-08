@@ -26,11 +26,14 @@ const highest = (r: number) => `${r >= JACK && r !== QUEEN ? 'старший' : 
 
 /** The best hand the cards make, in Russian: «Пара валетов», «Две пары, тузы и восьмёрки», «Флеш». */
 export function handLabel(cards: readonly string[]): string {
-  if (cards.length < 2) return '';
-  const v = evaluate(cards.map(fromCode));
+  return cards.length < 2 ? '' : valueLabel(evaluate(cards.map(fromCode)));
+}
+
+/** The same for a hand value of any variant: all of them keep the Hold'em layout in the low 24 bits. */
+export function valueLabel(v: number): string {
   const a = (v >> 16) & 15;
   const b = (v >> 12) & 15;
-  switch (v >> 20) {
+  switch ((v >> 20) & 15) {
     case HIGH_CARD:
       return `Старшая карта, ${ONE[a]}`;
     case PAIR:

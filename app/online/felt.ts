@@ -514,17 +514,18 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
         case 'deal': {
           const n = s.seats.length;
           const rounds = holeCount(t);
+          const gap = rounds > 2 ? 72 : PACE.dealGap;
           const tilt = (round: number) => 14 - (28 * round) / (rounds - 1);
           for (let round = 0; round < rounds; round++) {
             s.seats.forEach((seat, k) => {
-              const delay = at + (round * n + k) * PACE.dealGap;
+              const delay = at + (round * n + k) * gap;
               const target = seat === mine ? deps.hole()[round] : seatNode(seat)?.querySelectorAll<HTMLElement>('.cw')[round];
               if (!target) return;
               flyIn(target, deck, delay, PACE.deal, { rotate: tilt(round), scale: seat === mine ? 0.55 : 0.9 });
               after(delay, deps.sounds.deal);
             });
           }
-          at += (rounds * n - 1) * PACE.dealGap + PACE.deal;
+          at += (rounds * n - 1) * gap + PACE.deal;
           break;
         }
         case 'bet': {
