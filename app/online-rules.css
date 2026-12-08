@@ -1,0 +1,579 @@
+/* ---------- table rules: pause, vote, time bank, two boards, rabbit, seats ---------- */
+
+.online .otitle b em.spect {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--o-ink);
+}
+
+.online .gold {
+  color: var(--gold);
+}
+
+/* pause */
+
+.online .opause {
+  position: absolute;
+  inset: 6% 3%;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: radial-gradient(closest-side, rgb(6 8 8 / 0.78), rgb(6 8 8 / 0.5) 70%, transparent);
+  -webkit-backdrop-filter: blur(3px) saturate(0.7);
+  backdrop-filter: blur(3px) saturate(0.7);
+  animation: o-fade 0.6s ease-out both;
+}
+
+.online .pcard {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 230px;
+  text-align: center;
+}
+
+.online .pcard b {
+  font: 800 24px/1 var(--ff-d);
+  letter-spacing: -0.02em;
+  color: var(--o-ink);
+}
+
+.online .pcard p {
+  font: 600 12.5px/1.4 var(--ff-b);
+  color: var(--o-mute);
+}
+
+.online .pcard .cta {
+  margin-top: 6px;
+  height: 44px;
+  min-width: 150px;
+}
+
+.online .picon {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgb(226 189 114 / 0.55);
+  animation: o-breathe 3.2s ease-in-out infinite;
+}
+
+.online .picon::before,
+.online .picon::after {
+  content: '';
+  position: absolute;
+  top: 17px;
+  width: 6px;
+  height: 20px;
+  border-radius: 3px;
+  background: var(--gold);
+}
+
+.online .picon::before {
+  left: 18px;
+}
+
+.online .picon::after {
+  right: 18px;
+}
+
+.online .ofelt.paused .seat,
+.online .ofelt.paused .bet,
+.online .ofelt.paused .dealer {
+  filter: saturate(0.5);
+}
+
+@keyframes o-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: inset 0 0 0 1.5px rgb(226 189 114 / 0.55), 0 0 0 0 rgb(226 189 114 / 0.2);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: inset 0 0 0 1.5px rgb(226 189 114 / 0.8), 0 0 0 12px rgb(226 189 114 / 0);
+  }
+}
+
+@keyframes o-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* corner buttons over the felt */
+
+.online .otray {
+  position: absolute;
+  bottom: 2px;
+  z-index: 7;
+  display: flex;
+  gap: 8px;
+}
+
+.online .otray.l {
+  left: 0;
+}
+
+.online .otray.r {
+  right: 0;
+}
+
+.online .tbtn {
+  position: relative;
+  min-width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 99px;
+  background: rgb(14 17 16 / 0.82);
+  box-shadow: inset 0 0 0 1px var(--o-hair), 0 6px 16px rgb(0 0 0 / 0.4);
+  color: var(--gold);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.online .tbtn:active {
+  transform: scale(0.93);
+}
+
+.online .tbtn svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.online .tbtn span {
+  font: 800 12px/1 var(--ff-b);
+  color: var(--o-ink);
+}
+
+.online .tbtn.away.on {
+  background: linear-gradient(180deg, #f0d293, var(--gold) 55%, #c9a056);
+  color: var(--gold-ink);
+}
+
+.online .tbtn.away.on span {
+  color: var(--gold-ink);
+}
+
+.online .tbtn em {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border-radius: 99px;
+  background: var(--o-red);
+  box-shadow: 0 0 0 2px var(--o-bg);
+  color: #fff;
+  font: 800 10.5px/1 var(--ff-b);
+  font-style: normal;
+  animation: o-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+.online .tbtn.call {
+  color: var(--o-go);
+}
+
+@keyframes o-pop {
+  from {
+    transform: scale(0.3);
+  }
+}
+
+/* run it twice: who agreed, on the seats */
+
+.online .seat[data-vote] .pod::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  z-index: 3;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #0d0f0e;
+}
+
+.online .seat[data-vote='yes'] .pod::after {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23241a08' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 11px no-repeat,
+    var(--gold);
+  animation: o-pop 0.3s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+.online .seat[data-vote='wait'] .pod::after {
+  background: rgb(20 24 23 / 0.95);
+  box-shadow: 0 0 0 2px #0d0f0e, inset 0 0 0 1.5px rgb(226 189 114 / 0.6);
+  animation: o-breathe 1.6s ease-in-out infinite;
+}
+
+/* time bank: the second ring, gold, with the seconds */
+
+.online .seat.bank .ring circle {
+  stroke-width: 4.2;
+}
+
+.online .seat.bank .ring {
+  filter: drop-shadow(0 0 4px rgb(226 189 114 / 0.75));
+}
+
+.online .banks {
+  position: absolute;
+  right: -10px;
+  bottom: -6px;
+  z-index: 3;
+  min-width: 26px;
+  padding: 3px 5px;
+  border-radius: 99px;
+  background: var(--gold);
+  color: var(--gold-ink);
+  font: 800 11px/1 var(--ff-b);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  box-shadow: 0 0 0 2px #0d0f0e;
+}
+
+.online .banks::before {
+  content: '⏱ ';
+  font-size: 9px;
+}
+
+/* two boards */
+
+.online .board.b2 {
+  display: none;
+}
+
+.online .ofelt {
+  --cw-twice: calc(var(--cw) * 0.8);
+}
+
+.online .mid.twice {
+  gap: 6px;
+}
+
+.online .mid.twice .board {
+  position: relative;
+  display: flex;
+  --cw: var(--cw-twice);
+}
+
+.online .mid.twice .board::before {
+  content: attr(data-run);
+  position: absolute;
+  left: -20px;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  margin-top: -7.5px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(226 189 114 / 0.16);
+  color: var(--gold);
+  font: 800 9px/1 var(--ff-b);
+}
+
+.online .wins li i {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: rgb(226 189 114 / 0.16);
+  color: var(--gold);
+  font: 800 9px/1 var(--ff-b);
+  font-style: normal;
+  vertical-align: 1px;
+}
+
+/* rabbit hunt: cards only I see, ghosted */
+
+.online .slot.ghost .c3 {
+  opacity: 0.5;
+  filter: grayscale(0.35);
+}
+
+.online .slot.ghost {
+  border-radius: calc(var(--cw) * 0.11);
+  box-shadow: 0 0 0 1.5px rgb(226 189 114 / 0.45);
+  outline: 1px dashed rgb(226 189 114 / 0.5);
+  outline-offset: 3px;
+}
+
+/* seats */
+
+.online .ofelt.spectating .seat.empty .sit {
+  animation: o-call 2.4s ease-in-out infinite;
+}
+
+@keyframes o-call {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(226 189 114 / 0);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgb(226 189 114 / 0.14);
+  }
+}
+
+/* dock */
+
+.online .vote {
+  display: grid;
+  gap: 10px;
+  padding: 12px 12px 10px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgb(226 189 114 / 0.12), rgb(226 189 114 / 0.03));
+  box-shadow: inset 0 0 0 1px rgb(226 189 114 / 0.3);
+  animation: o-rise 0.35s cubic-bezier(0.25, 0.8, 0.3, 1) both;
+}
+
+.online .vhead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.online .vhead span {
+  display: grid;
+  gap: 3px;
+}
+
+.online .vhead b {
+  font: 800 17px/1.1 var(--ff-d);
+  letter-spacing: -0.01em;
+}
+
+.online .vhead small {
+  font: 600 12px/1.3 var(--ff-b);
+  color: var(--o-mute);
+}
+
+.online .vhead em {
+  flex: none;
+  min-width: 40px;
+  font: 800 18px/1 var(--ff-b);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: var(--gold);
+  text-align: right;
+}
+
+.online .vbar {
+  display: block;
+  height: 4px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.08);
+  overflow: hidden;
+}
+
+.online .vbar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--o-red), var(--gold) 30%);
+  transform-origin: left;
+}
+
+.online .vote .act {
+  height: 50px;
+}
+
+@keyframes o-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+.online .after {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.04);
+  box-shadow: inset 0 0 0 1px var(--o-hair);
+  animation: o-rise 0.3s ease-out both;
+}
+
+.online .after + .after {
+  margin-top: -2px;
+}
+
+.online .after p {
+  font: 700 13px/1.3 var(--ff-b);
+  color: var(--o-ink);
+}
+
+.online .after.rabbit p {
+  color: var(--o-mute);
+  font-weight: 600;
+}
+
+.online .arow2 {
+  display: flex;
+  gap: 6px;
+}
+
+.online .after .cta.sm {
+  min-width: 0;
+  height: 36px;
+  padding: 0 13px;
+}
+
+.online .picks {
+  display: flex;
+  gap: 8px;
+  --cw: 40px;
+}
+
+.online .pick {
+  padding: 0;
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px var(--gold);
+  animation: o-breathe 1.8s ease-in-out infinite;
+}
+
+.online .pick .pc {
+  width: var(--cw);
+  height: calc(var(--cw) * 1.4);
+}
+
+.online .chipsw {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 13px 0 10px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 0.05);
+  box-shadow: inset 0 0 0 1px var(--o-hair);
+  color: var(--o-ink);
+  font: 800 12.5px/1 var(--ff-b);
+}
+
+.online .chipsw i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--o-mute);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+
+.online .chipsw.on {
+  background: rgb(226 189 114 / 0.14);
+  box-shadow: inset 0 0 0 1px var(--gold);
+  color: var(--gold);
+}
+
+.online .chipsw.on i {
+  background: var(--gold);
+  box-shadow: 0 0 0 3px rgb(226 189 114 / 0.25);
+}
+
+.online .quietrow .badge {
+  margin-right: 8px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 0.08);
+  color: var(--o-ink);
+  font: 800 10px/1 var(--ff-b);
+  font-style: normal;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
+.online .quietrow .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+  vertical-align: 1px;
+  animation: o-breathe 1.8s ease-in-out infinite;
+}
+
+/* table sheet: creator tools */
+
+.online .manage {
+  display: grid;
+  gap: 10px;
+  padding: 0 0 12px;
+}
+
+.online .joinrow.take .cta {
+  min-width: 0;
+  padding: 0 14px;
+  height: 42px;
+}
+
+.online .joinrow.take .fld input {
+  text-align: right;
+  font: 800 16px/1 var(--ff-b);
+}
+
+.online .link.danger {
+  justify-self: start;
+  color: #ff8a80;
+  text-decoration-color: rgb(255 138 128 / 0.35);
+  font: 700 13px/1 var(--ff-b);
+}
+
+.online .confirm {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgb(239 90 79 / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(239 90 79 / 0.35);
+  animation: o-rise 0.25s ease-out both;
+}
+
+.online .confirm p {
+  font: 600 13px/1.4 var(--ff-b);
+}
+
+.online .cta.danger {
+  background: linear-gradient(180deg, #ff7d72, var(--o-red));
+  color: #fff;
+  box-shadow: 0 6px 18px rgb(239 90 79 / 0.25);
+}
+
+.online .optrow small.linkish {
+  color: var(--gold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .online .picon,
+  .online .pick,
+  .online .quietrow .dot,
+  .online .seat[data-vote] .pod::after,
+  .online .ofelt.spectating .seat.empty .sit {
+    animation: none;
+  }
+}

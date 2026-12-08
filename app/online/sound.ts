@@ -5,6 +5,16 @@ export interface Sounds {
   flip(): void;
   turn(): void;
   win(): void;
+  /** Run it twice is put to the vote. */
+  ask(): void;
+  pause(): void;
+  /** A chat line or a phrase. */
+  blip(): void;
+  /** A reaction pops up. */
+  pop(): void;
+  /** Something thrown leaves the hand, then lands. */
+  whoosh(): void;
+  splat(): void;
   /** iOS lets audio start only inside a tap: call on the first one. */
   unlock(): void;
 }
@@ -89,5 +99,28 @@ export function makeSounds(enabled: () => boolean): Sounds {
       }),
     win: () =>
       play((t) => [523.3, 659.3, 784, 1046.5].forEach((f, i) => ping(t + i * 0.085, f, 0.45, 0.07, 'triangle'))),
+    ask: () =>
+      play((t) => {
+        ping(t, 784, 0.3, 0.07);
+        ping(t + 0.11, 784, 0.3, 0.06);
+        ping(t + 0.22, 1174.7, 0.5, 0.07);
+      }),
+    pause: () =>
+      play((t) => {
+        ping(t, 523.3, 0.6, 0.06);
+        ping(t + 0.18, 392, 0.9, 0.05);
+      }),
+    blip: () => play((t) => ping(t, 1318.5, 0.12, 0.045)),
+    pop: () =>
+      play((t) => {
+        ping(t, 880, 0.08, 0.06, 'triangle');
+        ping(t + 0.04, 1760, 0.1, 0.04);
+      }),
+    whoosh: () => play((t) => hiss(t, 0.32, 900, 3800, 0.12)),
+    splat: () =>
+      play((t) => {
+        hiss(t, 0.16, 700, 240, 0.3);
+        ping(t, 150, 0.12, 0.08);
+      }),
   };
 }

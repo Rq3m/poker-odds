@@ -1,5 +1,8 @@
 import { CATEGORY_NAMES } from '../../src/engine/evaluator.ts';
+import { RULE_ERRORS } from './rules.ts';
 import {
+  KICKED_CLOSE,
+  KICKED_HAND_CLOSE,
   MAX_SEATS,
   isTableId,
   TURN_MS,
@@ -11,7 +14,7 @@ import {
   type TableView,
 } from './protocol.ts';
 
-export type Phase = 'connecting' | 'open' | 'retrying' | 'unauthorized';
+export type Phase = 'connecting' | 'open' | 'retrying' | 'unauthorized' | 'kicked';
 
 export interface OnlineState {
   tableId: string;
@@ -40,15 +43,20 @@ export const initial = (tableId: string): OnlineState => ({
   attempts: 0,
 });
 
-const turnKey = (h: HandView | null | undefined) => (h && h.deadline !== null ? `${h.id}:${h.toActSeat}:${h.deadline}` : null);
+/** A turn that has just begun: its deadline is 30 s from the server's now. A resumed turn, the time bank or the vote is not. */
+const freshTurn = (h: HandView | null | undefined) =>
+  h && h.deadline !== null && h.toActSeat !== null && !h.timeBank && !h.runItTwice ? `${h.id}:${h.toActSeat}:${h.actions.length}` : null;
+
+const ended = (phase: Phase) => phase === 'unauthorized' || phase === 'kicked';
 
 export function reduce(s: OnlineState, e: OnlineEvent): OnlineState {
   switch (e.type) {
     case 'connecting':
-      return s.phase === 'unauthorized' ? s : { ...s, phase: s.attempts === 0 ? 'connecting' : 'retrying' };
+      return ended(s.phase) ? s : { ...s, phase: s.attempts === 0 ? 'connecting' : 'retrying' };
     case 'closed':
       if (e.code === UNAUTHORIZED_CLOSE) return { ...s, phase: 'unauthorized' };
-      if (s.phase === 'unauthorized') return s;
+      if (e.code === KICKED_CLOSE || e.code === KICKED_HAND_CLOSE) return { ...s, phase: 'kicked' };
+      if (ended(s.phase)) return s;
       return { ...s, phase: 'retrying', attempts: s.attempts + 1 };
     case 'frame': {
       const f = e.frame;
@@ -58,8 +66,8 @@ export function reduce(s: OnlineState, e: OnlineEvent): OnlineState {
         case 'state': {
           const h = f.table.hand;
           let skew = s.skew;
-          const key = turnKey(h);
-          if (key !== null && key !== turnKey(s.table?.hand)) {
+          const key = freshTurn(h);
+          if (key !== null && key !== freshTurn(s.table?.hand)) {
             const guess = e.now - (h!.deadline! - TURN_MS);
             if (Math.abs(guess) < 10 * 60_000) skew = guess;
           }
@@ -68,7 +76,9 @@ export function reduce(s: OnlineState, e: OnlineEvent): OnlineState {
         case 'error':
           if (f.code === 'unauthorized') return { ...s, phase: 'unauthorized' };
           return { ...s, error: { code: f.code, seq: (s.error?.seq ?? 0) + 1 } };
-        case 'pong':
+        case 'kicked':
+          return { ...s, phase: 'kicked' };
+        default:
           return s;
       }
     }
@@ -77,11 +87,12 @@ export function reduce(s: OnlineState, e: OnlineEvent): OnlineState {
 
 /* ---------- reading the table ---------- */
 
-/** Milliseconds left on the current turn by the local clock, 0 … TURN_MS. */
+/** Milliseconds left on the current turn, time bank included, by the local clock. */
 export function timeLeft(t: TableView, skew: number, now: number): number | null {
-  const d = t.hand?.deadline;
-  if (d === null || d === undefined) return null;
-  return Math.max(0, Math.min(TURN_MS, d + skew - now));
+  const h = t.hand;
+  if (!h || h.deadline === null) return null;
+  const cap = h.timeBank ? Infinity : TURN_MS;
+  return Math.max(0, Math.min(cap, h.deadline + skew - now));
 }
 
 export const seatOf = (t: TableView, userId: string): number | null => {
@@ -228,7 +239,7 @@ export function resultLines(t: TableView): ResultLine[] {
     }));
 }
 
-export const categoryName = (c: number): string => CATEGORY_NAMES[c] ?? '';
+export const categoryName = (c: number | null): string => (c === null ? '' : (CATEGORY_NAMES[c] ?? ''));
 
 /** The last hand is on show between hands, until the next one is dealt. */
 export const showingResult = (t: TableView): boolean => t.hand === null && t.lastHand !== null;
@@ -236,10 +247,13 @@ export const showingResult = (t: TableView): boolean => t.hand === null && t.las
 export function statusLine(t: TableView, now: number, skew: number): string {
   const h = t.hand;
   if (h) {
+    if (h.deadline === null && h.pausedLeft !== null) return 'Пауза';
+    if (h.runItTwice) return 'Раздать дважды?';
     if (h.toActSeat === null) return '';
     if (h.toActSeat === t.you.seat) return 'Твой ход';
     return `Ходит ${t.seats[h.toActSeat]?.name ?? 'игрок'}`;
   }
+  if (!t.running && t.lastHand) return 'Пауза';
   if (!t.running) return t.you.isCreator ? 'Выдай фишки и начни игру' : 'Ждём, когда создатель начнёт игру';
   if (t.nextHandAt !== null && readyPlayers(t) >= 2) {
     const s = Math.max(1, Math.ceil((t.nextHandAt + skew - now) / 1000));
@@ -271,7 +285,7 @@ const ERRORS: Record<string, string> = {
   bad_value: 'Неверное значение',
 };
 
-export const errorText = (code: string): string => ERRORS[code] ?? 'Что-то пошло не так, попробуй ещё раз';
+export const errorText = (code: string): string => ERRORS[code] ?? RULE_ERRORS[code] ?? 'Что-то пошло не так, попробуй ещё раз';
 
 /** Telegram invite: a named Mini App link when its short name is known, else the bot's main Mini App. */
 export function inviteLink(bot: string, app: string, tableId: string): string | null {

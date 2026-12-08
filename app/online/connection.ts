@@ -1,4 +1,6 @@
-import { UNAUTHORIZED_CLOSE, parseFrame, type ClientFrame } from './protocol.ts';
+import { KICKED_CLOSE, KICKED_HAND_CLOSE, UNAUTHORIZED_CLOSE, parseFrame, type ClientFrame } from './protocol.ts';
+
+const FINAL = new Set([UNAUTHORIZED_CLOSE, KICKED_CLOSE, KICKED_HAND_CLOSE]);
 import type { OnlineEvent } from './state.ts';
 
 /** The part of a browser WebSocket the connection uses, so tests can hand in a fake one. */
@@ -29,7 +31,7 @@ export const WAKE_MS = 4_000;
 /**
  * One table socket that keeps itself alive: hello on every open, retries with backoff after a drop,
  * a ping every 20 s, and a fresh socket when the old one went quiet (after the phone slept). Stops
- * for good only on `stop()` or when the server refuses the login.
+ * for good only on `stop()`, when the server refuses the login or when the player was kicked.
  */
 export class Connection {
   private socket: SocketLike | null = null;
@@ -115,7 +117,7 @@ export class Connection {
       if (this.socket !== ws) return;
       this.socket = null;
       this.o.onEvent({ type: 'closed', code: event.code });
-      if (event.code === UNAUTHORIZED_CLOSE) this.stop();
+      if (FINAL.has(event.code)) this.stop();
       else this.scheduleRetry();
     };
   }

@@ -15,6 +15,11 @@ export interface SeatView {
   folded: boolean;
   allIn: boolean;
   bet: number;
+  /** Milliseconds left in the time bank; while the bank runs, what it was when it started. */
+  timeBank: number;
+  straddle: boolean;
+  /** Missed a big blind while sitting out: posts it on the first hand back. */
+  owesBlind: boolean;
 }
 
 export interface MemberView {
@@ -28,7 +33,7 @@ export interface MemberView {
 export interface LoggedAction {
   seat: number;
   street: Street;
-  action: ActionKind | 'sb' | 'bb';
+  action: ActionKind | 'sb' | 'bb' | 'straddle' | 'post';
   to: number;
   auto?: true;
 }
@@ -43,7 +48,14 @@ export interface HandView {
   pot: number;
   currentBet: number;
   toActSeat: number | null;
+  /** The turn or the run-it-twice vote ends at this time; null while paused. */
   deadline: number | null;
+  /** The player to act is on the time bank, and the deadline includes it. */
+  timeBank: boolean;
+  pausedLeft: number | null;
+  straddleSeat: number | null;
+  /** During the run-it-twice vote: every live player's answer, null until given. */
+  runItTwice: Record<string, boolean | null> | null;
   actions: LoggedAction[];
 }
 
@@ -59,7 +71,15 @@ export interface LastHandView {
   byFold: boolean;
   pots: PotView[];
   delta: Record<string, number>;
-  shown: Record<string, { cards: string[]; category: number }>;
+  /** Category only when both cards and a full board are known. */
+  shown: Record<string, { cards: string[]; category: number | null }>;
+  /** The board run twice: each run with its half of every pot. */
+  runs: RunView[] | null;
+}
+
+export interface RunView {
+  board: string[];
+  pots: { amount: number; winners: string[] }[];
 }
 
 export interface Legal {
@@ -77,6 +97,10 @@ export interface YouView {
   chips: number;
   hole: string[] | null;
   legal: Legal | null;
+  /** I folded in the last hand and it ended before the river. */
+  canRabbit: boolean;
+  /** The board cards that would have come, sent to me alone after I asked. */
+  rabbit: string[] | null;
 }
 
 export interface Issued {
@@ -98,6 +122,8 @@ export interface TableView {
   lastHand: LastHandView | null;
   nextHandAt: number | null;
   issued: Issued[];
+  rules: { straddle: boolean; runItTwice: boolean };
+  groupLink: string | null;
   you: YouView;
 }
 
@@ -109,11 +135,28 @@ export interface TableInfo {
   maxSeats: number;
 }
 
+export interface ChatLine {
+  id: number;
+  userId: string;
+  name: string;
+  text: string;
+  /** Quick phrase id, null for free text. */
+  phrase: string | null;
+  at: number;
+}
+
+export type TalkFrame =
+  | { t: 'chat'; lines: ChatLine[] }
+  | { t: 'reaction'; from: string; emoji: string; at: number }
+  | { t: 'throw'; from: string; to: string; item: string; at: number };
+
 export type ServerFrame =
   | { t: 'welcome'; userId: string; name: string }
   | { t: 'state'; table: TableView }
   | { t: 'error'; code: string }
-  | { t: 'pong' };
+  | { t: 'pong' }
+  | { t: 'kicked' }
+  | TalkFrame;
 
 export type ClientFrame =
   | { t: 'hello'; initData: string }
@@ -127,15 +170,38 @@ export type ClientFrame =
   | { t: 'pause' }
   | { t: 'issue'; userId: string; amount: number }
   | { t: 'blinds'; small: number; big: number }
-  | { t: 'helper'; on: boolean };
+  | { t: 'helper'; on: boolean }
+  | { t: 'runTwice'; agree: boolean }
+  | { t: 'show'; cards: number[] }
+  | { t: 'rabbit' }
+  | { t: 'straddle'; on: boolean }
+  | { t: 'rules'; straddle?: boolean; runItTwice?: boolean }
+  | { t: 'group'; link: string | null }
+  | { t: 'kick'; userId: string }
+  | { t: 'take'; userId: string; amount: number }
+  | { t: 'visible'; on: boolean }
+  | { t: 'chat'; text: string }
+  | { t: 'phrase'; id: string }
+  | { t: 'react'; emoji: string }
+  | { t: 'throw'; item: string; to: string };
 
 export const MAX_SEATS = 9;
 export const TURN_MS = 30_000;
 export const UNAUTHORIZED_CLOSE = 4001;
+export const KICKED_CLOSE = 4002;
+/** Kicked from a hand still in progress, then tried to come back before it ended. */
+export const KICKED_HAND_CLOSE = 4003;
+export const VOTE_MS = 10_000;
 
 const ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 const ID_RE = new RegExp(`^[${ID_ALPHABET}]{10}$`);
 export const isTableId = (s: string): boolean => ID_RE.test(s);
+
+function isLine(x: unknown): x is ChatLine {
+  if (!x || typeof x !== 'object') return false;
+  const l = x as Record<string, unknown>;
+  return typeof l.id === 'number' && typeof l.userId === 'string' && typeof l.name === 'string' && typeof l.text === 'string';
+}
 
 export function parseFrame(raw: unknown): ServerFrame | null {
   if (typeof raw !== 'string') return null;
@@ -156,6 +222,16 @@ export function parseFrame(raw: unknown): ServerFrame | null {
       return typeof m.code === 'string' ? { t: 'error', code: m.code } : null;
     case 'pong':
       return { t: 'pong' };
+    case 'kicked':
+      return { t: 'kicked' };
+    case 'chat':
+      return Array.isArray(m.lines) ? { t: 'chat', lines: m.lines.filter(isLine).map((l) => ({ ...l, phrase: typeof l.phrase === 'string' ? l.phrase : null })) } : null;
+    case 'reaction':
+      return typeof m.from === 'string' && typeof m.emoji === 'string' ? { t: 'reaction', from: m.from, emoji: m.emoji, at: Number(m.at) || 0 } : null;
+    case 'throw':
+      return typeof m.from === 'string' && typeof m.to === 'string' && typeof m.item === 'string'
+        ? { t: 'throw', from: m.from, to: m.to, item: m.item, at: Number(m.at) || 0 }
+        : null;
     default:
       return null;
   }

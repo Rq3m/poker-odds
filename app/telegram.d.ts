@@ -9,7 +9,7 @@ interface TelegramWebApp {
   disableVerticalSwipes?: () => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
-  onEvent?: (event: 'themeChanged', handler: () => void) => void;
+  onEvent?: (event: 'themeChanged' | 'activated' | 'deactivated', handler: () => void) => void;
   openTelegramLink?: (url: string) => void;
   BackButton?: {
     show(): void;

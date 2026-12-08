@@ -22,6 +22,9 @@ const seat = (userId: string, over: Partial<SeatView> = {}): SeatView => ({
   folded: false,
   allIn: false,
   bet: 0,
+  timeBank: 60_000,
+  straddle: false,
+  owesBlind: false,
   ...over,
 });
 
@@ -36,6 +39,10 @@ const hand = (over: Partial<HandView> = {}): HandView => ({
   currentBet: 10,
   toActSeat: 0,
   deadline: 30_000,
+  timeBank: false,
+  pausedLeft: null,
+  straddleSeat: null,
+  runItTwice: null,
   actions: [
     { seat: 1, street: 'preflop', action: 'sb', to: 5 },
     { seat: 2, street: 'preflop', action: 'bb', to: 10 },
@@ -58,7 +65,9 @@ function table(seats: (SeatView | null)[], over: Partial<TableView> = {}): Table
     lastHand: null,
     nextHandAt: null,
     issued: [],
-    you: { userId: '1', isCreator: true, seat: 0, chips: 1000, hole: ['Ah', 'Kd'], legal: null },
+    rules: { straddle: false, runItTwice: true },
+    groupLink: null,
+    you: { userId: '1', isCreator: true, seat: 0, chips: 1000, hole: ['Ah', 'Kd'], legal: null, canRabbit: false, rabbit: null },
     ...over,
   };
 }
@@ -269,6 +278,7 @@ describe('steps between table states', () => {
     byFold: false,
     pots: [],
     delta: {},
+    runs: null,
     shown: {},
     ...over,
   });
@@ -369,6 +379,7 @@ describe('evening at the table', () => {
     pots,
     delta,
     shown,
+    runs: null,
   });
 
   it('adds up each player, counts a hand once, keeps the biggest pot', () => {

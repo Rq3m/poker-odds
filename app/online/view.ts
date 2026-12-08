@@ -11,9 +11,13 @@ import { mountFelt, setCard } from './felt.ts';
 import { handLabel } from './label.ts';
 import { BACKS, FELTS, LOOK_KEY, parseLook, type Look } from './look.ts';
 import { PRE_LABEL, arm, armedFrame, canPreAct, stillArmed, type Armed, type PreAction } from './preact.ts';
+import { watchPresence } from './presence.ts';
 import type { ClientFrame, TableInfo, TableView } from './protocol.ts';
+import { clockOf, secondsOf } from './rules.ts';
+import { mountRules } from './rules-view.ts';
 import { stepsBetween } from './scene.ts';
 import { makeSounds } from './sound.ts';
+import { mountTalk } from './talk-view.ts';
 import {
   categoryName,
   chipsText,
@@ -32,7 +36,6 @@ import {
   signed,
   snapRaise,
   statusLine,
-  timeLeft,
   type OnlineEvent,
   type OnlineState,
   type RaiseOptions,
@@ -62,8 +65,8 @@ export interface OnlineApi {
   hide(): void;
 }
 
-type Notice = 'noServer' | 'noTelegram' | 'offline' | 'notFound' | 'unauthorized';
-type Sheet = 'invite' | 'table' | 'look' | 'ranks' | 'evening';
+type Notice = 'noServer' | 'noTelegram' | 'offline' | 'notFound' | 'unauthorized' | 'kicked';
+type Sheet = 'invite' | 'table' | 'look' | 'ranks' | 'evening' | 'chat' | 'talk';
 
 const LAST_KEY = 'poker-online:last-table';
 const EVENING_KEY = 'poker-online:evening';
@@ -239,6 +242,25 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     staged: () => renderDock(),
   });
 
+  const kit = {
+    root,
+    felt: feltEl,
+    sounds,
+    haptic: host.haptic,
+    buzz,
+    send: (frame: ClientFrame) => send(frame),
+    flash: (text: string) => flash(text),
+    redraw: () => render(),
+    sheet: () => sheet,
+    openSheet: (name: Sheet) => openSheet(name),
+    closeSheet: () => closeSheet(),
+    read: host.read,
+    write: host.write,
+  };
+  const rules = mountRules(kit);
+  const talk = mountTalk(kit);
+  const presence = watchPresence((on) => conn?.send({ t: 'visible', on }));
+
   /* ---------- server ---------- */
 
   async function api(path: string, init?: RequestInit): Promise<globalThis.Response> {
@@ -351,6 +373,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     wasMyTurn = false;
     armed = null;
     felt.reset();
+    rules.reset();
+    talk.reset();
   }
 
   function send(frame: ClientFrame): void {
@@ -361,14 +385,23 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     if (!os) return;
     const before = os;
     os = reduce(os, e);
-    if (os.phase === 'unauthorized' && before.phase !== 'unauthorized') {
+    if ((os.phase === 'unauthorized' || os.phase === 'kicked') && before.phase !== os.phase) {
+      const why = os.phase;
+      if (why === 'kicked') host.write(LAST_KEY, '');
       disconnect();
-      return showNotice('unauthorized');
+      buzz.error();
+      return showNotice(why);
     }
-    if (os.error && os.error !== before.error) {
+    if (os.error && os.error !== before.error && !talk.error(os.error.code)) {
       buzz.error();
       flash(errorText(os.error.code));
     }
+    if (e.type === 'frame' && e.frame.t === 'welcome') {
+      talk.joined();
+      const on = presence.reconnected();
+      if (on !== null) send({ t: 'visible', on });
+    }
+    if (e.type === 'frame' && (e.frame.t === 'chat' || e.frame.t === 'reaction' || e.frame.t === 'throw')) return talk.frame(e.frame, os.table);
     const t = os.table;
     if (!t || e.type !== 'frame' || e.frame.t !== 'state') return render();
     const steps = seen && seen.id === t.id && before.phase === 'open' && !document.hidden ? stepsBetween(seen, t) : [];
@@ -379,6 +412,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   }
 
   function onState(t: TableView): void {
+    rules.state(t);
     if (setup && t.you.isCreator) {
       if (t.helper !== setup.helper) send({ t: 'helper', on: setup.helper });
       if (t.you.seat === null) {
@@ -443,6 +477,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     paint(barEl, barView(t));
     paint(bodyEl, t ? '' : notice ? noticeView(notice) : os ? loadingView() : lobbyView());
     if (t) felt.sync(t, Date.now(), os!.skew);
+    rules.sync(t);
+    talk.sync(t);
     renderDock();
     renderSheet();
     tickClock();
@@ -463,16 +499,16 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     }
     const active = document.activeElement;
     if (active instanceof HTMLInputElement && sheetEl.contains(active)) return;
-    const body =
-      sheet === 'invite'
-        ? inviteView(t!)
-        : sheet === 'table'
-          ? tableSheetView(t!)
-          : sheet === 'look'
-            ? lookView()
-            : sheet === 'ranks'
-              ? ranksView(t)
-              : eveningView(t);
+    const views: Record<Sheet, () => string> = {
+      invite: () => inviteView(t!),
+      table: () => tableSheetView(t!),
+      chat: () => talk.chatView(t!),
+      talk: () => talk.pickerView(t!),
+      look: lookView,
+      ranks: () => ranksView(t),
+      evening: () => eveningView(t),
+    };
+    const body = views[sheet!]();
     sheetEl.classList.toggle('still', sheetShown === sheet);
     sheetShown = sheet;
     paint(sheetEl, `<div class="scrim" data-do="close-sheet"></div>${body}`);
@@ -491,7 +527,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         ? `${seated} ${playersWord(seated)} · ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}`
         : '<i class="spin"></i>переподключаюсь…';
     return `${calc}
-      <div class="otitle"><b>Стол${t.running ? '' : ' <em>пауза</em>'}</b><span>${link}</span></div>
+      <div class="otitle"><b>Стол${t.running ? '' : ' <em>пауза</em>'}${t.you.seat === null ? ' <em class="spect">зритель</em>' : ''}</b><span>${link}</span></div>
       ${sound}
       <button class="ib" type="button" data-do="invite" aria-label="Позвать друзей"><svg><use href="#i-invite" /></svg></button>
       <button class="ib" type="button" data-do="menu" aria-label="Стол, игроки и настройки"><svg><use href="#i-menu" /></svg></button>`;
@@ -508,6 +544,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       offline: ['Сервер не отвечает', 'Проверь интернет или попробуй чуть позже.', 'retry', 'Попробовать ещё'],
       notFound: ['Такого стола нет', 'Проверь код или попроси у друга новую ссылку.', 'lobby', 'Ко входу'],
       unauthorized: ['Не получилось войти', 'Telegram не подтвердил вход. Закрой мини-приложение и открой снова.', 'calc', 'Открыть «Шансы»'],
+      kicked: ['Тебя убрали из-за стола', 'Так решил создатель стола. По ссылке-приглашению можно вернуться и смотреть игру.', 'lobby', 'Ко входу'],
     }[n];
     return `<div class="notice">
       <span class="nico"><svg><use href="#i-${n === 'noServer' ? 'plug' : n === 'offline' ? 'cloud' : 'table'}" /></svg></span>
@@ -622,6 +659,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         ${passive}${raise}
       </div>`;
     }
+    const ruled = rules.dock(t);
+    if (ruled) return ruled;
     const quiet = (text: string, button = '') => `<div class="quietrow"><p>${text}</p>${button}</div>`;
     if (t.you.isCreator && !t.running && !t.hand) {
       const ready = readyPlayers(t);
@@ -730,7 +769,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
             <span class="mchips">${chipsText(m.chips)}</span>
             ${plus}
           </div>
-          ${issueRow}
+          ${issueRow}${open ? rules.manage(t, m) : ''}
         </li>`;
       })
       .join('');
@@ -738,8 +777,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       ? `<div class="sgroup">
           <p class="lbl">Игра</p>
           <div class="optrow">
-            <span><b>${t.running ? 'Идёт игра' : 'Игра на паузе'}</b><small>${t.running ? 'пауза — после текущей раздачи' : `за столом с фишками: ${readyPlayers(t)}`}</small></span>
-            ${t.running ? '<button class="cta plain" type="button" data-do="pause">Пауза</button>' : `<button class="cta" type="button" data-do="start" ${readyPlayers(t) >= 2 ? '' : 'disabled'}>Начать</button>`}
+            <span><b>${t.running ? 'Идёт игра' : 'Игра на паузе'}</b><small>${t.running ? 'пауза остановит и текущую раздачу' : `за столом с фишками: ${readyPlayers(t)}`}</small></span>
+            ${t.running ? '<button class="cta plain" type="button" data-do="pause">Пауза</button>' : `<button class="cta" type="button" data-do="start" ${readyPlayers(t) >= 2 ? '' : 'disabled'}>${t.lastHand ? 'Продолжить' : 'Начать'}</button>`}
           </div>
           <div class="optrow">
             <span><b>Блайнды</b><small>новые — со следующей раздачи</small></span>
@@ -779,6 +818,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           <button type="button" data-do="look"><svg><use href="#i-felt" /></svg>Вид стола</button>
         </div>
         ${game}
+        ${rules.settings(t)}
         <div class="sgroup"><p class="lbl">Игроки · ${t.members.length}</p><ul class="members">${rows}</ul></div>
         ${seat}
         <div class="sgroup"><p class="lbl">Выдано фишек</p>${log}</div>
@@ -852,20 +892,21 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   function tickClock(): void {
     const t = os?.table;
     const now = Date.now();
-    const left = t ? timeLeft(t, os!.skew, now) : null;
+    const c = t ? clockOf(t, os!.skew, now) : null;
     if (t) {
-      const line = statusLine(t, now, os!.skew) + (left !== null && t.hand?.toActSeat !== null ? ` · ${Math.ceil(left / 1000)} с` : '');
+      const line = statusLine(t, now, os!.skew) + (c ? ` · ${c.phase === 'bank' ? 'банк ' : ''}${secondsOf(c)} с` : '');
       felt.tickStatus(line);
       for (const el of root.querySelectorAll<HTMLElement>('[data-clock="status"]')) el.textContent = statusLine(t, now, os!.skew);
-      if (left !== null && myTurn(t)) {
-        const s = Math.ceil(left / 1000);
+      rules.tick(t, now, os!.skew);
+      if (c && c.phase !== 'vote' && myTurn(t)) {
+        const s = secondsOf(c);
         if (s <= 5 && s >= 1 && s !== lastTick) {
           lastTick = s;
           buzz.tick();
         }
       }
     }
-    const want = opened && !!t && (left !== null || t.nextHandAt !== null);
+    const want = opened && !!t && (c !== null || t.nextHandAt !== null);
     if (want && !clock) clock = setInterval(tickClock, 250);
     if (!want && clock) {
       clearInterval(clock);
