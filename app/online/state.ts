@@ -240,6 +240,10 @@ export function statusLine(t: TableView, now: number, skew: number): string {
     if (h.toActSeat === t.you.seat) return 'Твой ход';
     return `Ходит ${t.seats[h.toActSeat]?.name ?? 'игрок'}`;
   }
+  const tv = t.tournament;
+  if (tv?.status === 'registering') return t.you.isCreator ? 'Начни турнир, когда все сядут' : 'Ждём старта турнира';
+  if (tv?.status === 'finished') return 'Турнир окончен';
+  if (tv && !t.running) return 'Турнир на паузе';
   if (!t.running) return t.you.isCreator ? 'Выдай фишки и начни игру' : 'Ждём, когда создатель начнёт игру';
   if (t.nextHandAt !== null && readyPlayers(t) >= 2) {
     const s = Math.max(1, Math.ceil((t.nextHandAt + skew - now) / 1000));
@@ -269,6 +273,12 @@ const ERRORS: Record<string, string> = {
   in_hand: 'Игрок в раздаче, фишки можно выдать после неё',
   bad_blinds: 'Малый блайнд не больше большого, от 1 до 1 000 000',
   bad_value: 'Неверное значение',
+  bad_tournament: 'Такой турнир не собрать, проверь стек и уровни',
+  cash_only: 'В турнире так нельзя',
+  registration_closed: 'Регистрация в турнир закрыта',
+  busted: 'Ты уже выбыл из этого турнира',
+  not_enough_players: 'Для турнира нужны хотя бы двое',
+  tournament_over: 'Турнир уже окончен',
 };
 
 export const errorText = (code: string): string => ERRORS[code] ?? 'Что-то пошло не так, попробуй ещё раз';

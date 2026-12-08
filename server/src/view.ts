@@ -2,7 +2,7 @@ import { rankOf, suitOf, type Card } from '../../src/engine/cards.ts';
 import { categoryOf } from '../../src/engine/evaluator.ts';
 import { legal, potTotal, type Legal, type LoggedAction, type Street } from './hand.ts';
 import type { Issued, Rules, TableState } from './table.ts';
-import { registrationOpen, type Level } from './tournament.ts';
+import { registrationOpen, type Level, type Rematch } from './tournament.ts';
 
 export const cardCode = (c: Card): string => '23456789TJQKA'[rankOf(c)]! + 'cdhs'[suitOf(c)]!;
 const codes = (cards: readonly Card[]): string[] => cards.map(cardCode);
@@ -80,6 +80,7 @@ export interface StandingView {
   place: number;
   userId: string;
   name: string;
+  photo: string | null;
   hands: number;
   bustedAt: number | null;
   handId: number | null;
@@ -102,6 +103,7 @@ export interface TournamentView {
   startedAt: number | null;
   finishedAt: number | null;
   standings: StandingView[];
+  next: Rematch | null;
 }
 
 export interface TableView {
@@ -221,7 +223,8 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
       playersLeft: t.entrants.length - t.standings.filter((x) => x.bustedAt !== null).length,
       startedAt: t.startedAt,
       finishedAt: t.finishedAt,
-      standings: t.standings.map((x) => ({ ...x, name: s.members[x.userId]?.name ?? '' })),
+      standings: t.standings.map((x) => ({ ...x, name: s.members[x.userId]?.name ?? '', photo: s.members[x.userId]?.photo ?? null })),
+      next: t.next ?? null,
     },
     rules: s.rules,
     groupLink: s.groupLink,

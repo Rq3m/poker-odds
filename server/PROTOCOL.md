@@ -53,7 +53,7 @@ After every change the server sends each connected user `{"t":"state","table":{�
 | `{"t":"chat","text":"…"}`, `{"t":"phrase","id":"…"}`, `{"t":"react","emoji":"…"}`, `{"t":"throw","item":"…","to":"userId"}` | see [Talk](#talk) | |
 
 Error codes: `bad_message`, `unknown_message`, `forbidden`, `not_a_member`, `table_full`, `bad_seat`, `seat_taken`, `already_seated`, `not_seated`, `no_hand`, `no_action_pending`, `not_your_turn`, `bad_action`, `bad_amount`, `amount_too_small`, `amount_too_big`, `cannot_check`, `nothing_to_call`, `cannot_raise`, `in_hand`, `bad_blinds`, `bad_value`, `paused`, `no_vote`, `not_in_hand`, `not_folded`, `no_rabbit`, `straddle_off`, `bad_link`, `kicked`, `bad_text`, `bad_phrase`, `bad_emoji`, `bad_item`, `bad_target`, `rate_limited`.
-Tournament tables only: `cash_only`, `registration_closed`, `busted`, `not_enough_players`, `tournament_over` (see [Tournament](#tournament)).
+Tournament tables only: `cash_only`, `registration_closed`, `busted`, `not_enough_players`, `tournament_over`, `not_finished`; `tournament_only` for a `rematch` at a cash table (see [Tournament](#tournament)).
 
 The frames are the same at a tournament table; what some of them mean there is in [Tournament](#tournament).
 
@@ -225,7 +225,8 @@ A new level applies from the next hand; a hand in progress keeps its blinds and 
 | `issue`, `blinds` | `cash_only`. Nobody gets chips other than the starting stack; there are no rebuys. |
 | `take` | `cash_only`. |
 | `kick` | Removes a spectator, or a registered player before the start. A seated player after the start: `cash_only`. |
-| anything after the end | `tournament_over`. The table only shows the results. |
+| `{"t":"rematch","table":"<id>"}` | Any entrant, after the end. Points everyone at the next tournament: the client creates the table with `POST /tables` first, then sends its id here. The first one sent stays, later ones are ignored. `not_finished` before the end, `forbidden` for someone who did not play, `bad_value` for a malformed id or this table's own; `tournament_only` at a cash table. |
+| anything else after the end | `tournament_over`. The table only shows the results. |
 
 ### Eliminations and the end
 
@@ -254,11 +255,12 @@ Heads-up the button posts the small blind and acts first preflop, last after the
   "playersLeft": 3,
   "startedAt": 1765190000000, "finishedAt": null,
   "standings": [                   // by place; grows as players bust, the winner is added first at the end
-    { "place": 4, "userId": "789", "name": "Петя", "hands": 23, "bustedAt": 1765190900000, "handId": 23 },
-    { "place": 4, "userId": "456", "name": "Вася", "hands": 23, "bustedAt": 1765190900000, "handId": 23 },
-    { "place": 6, "userId": "321", "name": "Коля", "hands": 9, "bustedAt": 1765190400000, "handId": 9 }
-  ]
+    { "place": 4, "userId": "789", "name": "Петя", "photo": null, "hands": 23, "bustedAt": 1765190900000, "handId": 23 },
+    { "place": 4, "userId": "456", "name": "Вася", "photo": "https://t.me/i/userpic/…", "hands": 23, "bustedAt": 1765190900000, "handId": 23 },
+    { "place": 6, "userId": "321", "name": "Коля", "photo": null, "hands": 9, "bustedAt": 1765190400000, "handId": 9 }
+  ],
+  "next": null                     // after a `rematch`: { "table": "<id>", "by": "<userId>" }
 }
 ```
 
-In `standings`: `hands` = hands the player was dealt, `bustedAt` / `handId` = when and in which hand the player went out (`null` for the winner).
+In `standings`: `photo` as in seats, `hands` = hands the player was dealt, `bustedAt` / `handId` = when and in which hand the player went out (`null` for the winner).

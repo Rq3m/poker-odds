@@ -43,6 +43,12 @@ export interface Tournament {
   standings: Standing[];
   startedAt: number | null;
   finishedAt: number | null;
+  next?: Rematch;
+}
+
+export interface Rematch {
+  table: string;
+  by: string;
 }
 
 const PRESET_MINUTES: Record<Preset, number> = { fast: 5, normal: 10, long: 15 };

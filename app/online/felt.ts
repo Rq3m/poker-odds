@@ -31,6 +31,8 @@ export interface Felt {
   sync(t: TableView, now: number, skew: number): void;
   play(steps: Step[], t: TableView): void;
   stage(): Stage | null;
+  /** Nothing is moving on the felt and no runout is being staged. */
+  idle(): boolean;
   reset(): void;
   tickStatus(text: string): void;
 }
@@ -638,6 +640,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     sync,
     play,
     stage: () => stage,
+    idle: () => !stage && performance.now() >= busyUntil,
     reset() {
       for (const a of running) a.cancel();
       running.clear();
