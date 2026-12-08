@@ -6,7 +6,7 @@ All bodies and WebSocket frames are JSON. Times are Unix milliseconds of the ser
 ## Auth
 
 Every request is made as a Telegram user. The client sends the Mini App's raw `Telegram.WebApp.initData` string; the server checks its HMAC-SHA256 against `BOT_TOKEN` (Telegram's Web App rules) and that `auth_date` is no older than 24 hours.
-User id = `user.id` as a string; the name is `first_name last_name`, else `username`, cut to 32 characters.
+User id = `user.id` as a string; the name is `first_name last_name`, else `username`, cut to 32 characters. The photo is `user.photo_url` when it is a plain `https://` link of up to 500 characters, else none; a dev login has none.
 
 Local runs only: with `DEV_AUTH=1` in the env, `dev:<id>:<name>` is accepted in place of `initData` (`dev:2:Петя`). Any other value of `DEV_AUTH`, or none, turns this off.
 
@@ -68,7 +68,8 @@ The frames are the same at a tournament table; what some of them mean there is i
   "helper": false,
   "running": true,
   "seats": [                       // 9 entries, null = empty
-    { "userId": "123", "name": "Сергей", "chips": 990, "online": true, "sittingOut": false,
+    { "userId": "123", "name": "Сергей", "photo": "https://t.me/i/userpic/320/….jpg",   // null when Telegram gave none
+      "chips": 990, "online": true, "sittingOut": false,
       "inHand": true, "folded": false, "allIn": false, "bet": 10 },
     null
   ],

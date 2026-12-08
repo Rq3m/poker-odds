@@ -14,6 +14,7 @@ import {
   type TrainerQuestion,
   type VillainHands,
 } from '../src/engine/index.ts';
+import { showdownOdds } from './online/odds.ts';
 
 export interface Versus {
   hero: Card[];
@@ -27,7 +28,8 @@ export type Request =
   | { id: number; kind: 'versus'; spot: Versus }
   | { id: number; kind: 'next'; query: Query }
   | { id: number; kind: 'villain'; query: Query }
-  | { id: number; kind: 'train'; seed: number };
+  | { id: number; kind: 'train'; seed: number }
+  | { id: number; kind: 'odds'; hands: Card[][]; boards: Card[][] };
 
 export type Response =
   | { id: number; kind: 'random'; analysis: Analysis; ms: number }
@@ -35,6 +37,7 @@ export type Response =
   | { id: number; kind: 'next'; grid: NextCardResult; ms: number }
   | { id: number; kind: 'villain'; villain: VillainHands; ms: number }
   | { id: number; kind: 'train'; question: TrainerQuestion; ms: number }
+  | { id: number; kind: 'odds'; odds: number[][]; ms: number }
   | { id: number; kind: 'error'; message: string; ms: number };
 
 const spotOf = (q: Query) => {
@@ -57,6 +60,8 @@ function answer(request: Request): Response {
       return { id, kind: 'villain', villain: villainHands(spotOf(request.query)), ms: 0 };
     case 'train':
       return { id, kind: 'train', question: makeQuestion(request.seed), ms: 0 };
+    case 'odds':
+      return { id, kind: 'odds', odds: request.boards.map((b) => showdownOdds(request.hands, b)), ms: 0 };
   }
 }
 

@@ -1,11 +1,19 @@
-import { fromCode, rankLabel as engineRankLabel, rankOf, suitOf } from '../../src/engine/cards.ts';
+import { fromCode } from '../../src/engine/cards.ts';
+import { categoryOf, evaluate } from '../../src/engine/evaluator.ts';
 import type { Query } from '../../src/engine/parser.ts';
 import { DEFAULT_STYLE } from '../../src/engine/ranges.ts';
 import { Latest } from '../hand.ts';
 import type { Request, Response } from '../worker.ts';
 import { Connection, type SocketLike } from './connection.ts';
+import { avatar, esc, face } from './draw.ts';
 import { readEnv, type OnlineEnv } from './env.ts';
+import { mountFelt, setCard } from './felt.ts';
+import { handLabel } from './label.ts';
+import { BACKS, FELTS, LOOK_KEY, parseLook, type Look } from './look.ts';
+import { PRE_LABEL, arm, armedFrame, canPreAct, stillArmed, type Armed, type PreAction } from './preact.ts';
 import type { ClientFrame, TableInfo, TableView } from './protocol.ts';
+import { stepsBetween } from './scene.ts';
+import { makeSounds } from './sound.ts';
 import {
   categoryName,
   chipsText,
@@ -21,9 +29,6 @@ import {
   raiseOptions,
   readyPlayers,
   reduce,
-  resultLines,
-  screenOrder,
-  shownPots,
   signed,
   snapRaise,
   statusLine,
@@ -32,6 +37,7 @@ import {
   type OnlineState,
   type RaiseOptions,
 } from './state.ts';
+import { addHand, eveningFor, parseEvening, standings, type Evening } from './summary.ts';
 
 export interface OnlineHost {
   root: HTMLElement;
@@ -41,21 +47,26 @@ export interface OnlineHost {
   };
   read(key: string): string | null;
   write(key: string, value: string): void;
-  /** The section opened, closed or changed its sheets: the Telegram back button follows. */
+  /** The section changed its sheets: the Telegram back button follows. */
   changed(): void;
+  /** The «Шансы» tab: calculator, trainer and stats. */
+  toCalc(): void;
 }
 
 export interface OnlineApi {
   open(tableId?: string | null): void;
   isOpen(): boolean;
-  /** Telegram back button: closes the top sheet, then the section. */
+  /** Something on screen the Telegram back button can close. */
+  hasBack(): boolean;
   back(): void;
+  hide(): void;
 }
 
 type Notice = 'noServer' | 'noTelegram' | 'offline' | 'notFound' | 'unauthorized';
-type Sheet = 'invite' | 'table';
+type Sheet = 'invite' | 'table' | 'look' | 'ranks' | 'evening';
 
 const LAST_KEY = 'poker-online:last-table';
+const EVENING_KEY = 'poker-online:evening';
 const BLIND_PRESETS: [number, number][] = [
   [1, 2],
   [5, 10],
@@ -63,34 +74,18 @@ const BLIND_PRESETS: [number, number][] = [
   [25, 50],
 ];
 const ISSUE_BB = [50, 100, 200];
-const SEAT_POS: [number, number][] = [
-  [50, 88], [15, 76], [10, 55], [12, 31], [31, 11], [69, 11], [88, 31], [90, 55], [85, 76],
+const RANKS: [string, string, string, number][] = [
+  ['Роял-флеш', 'от туза до десятки одной масти', 'Ah Kh Qh Jh Th', 5],
+  ['Стрит-флеш', 'пять подряд одной масти', '9s 8s 7s 6s 5s', 5],
+  ['Каре', 'четыре одного достоинства', 'Qc Qd Qh Qs 4d', 4],
+  ['Фулл-хаус', 'тройка и пара', 'Kd Ks Kc 7h 7s', 5],
+  ['Флеш', 'пять одной масти', 'Ad Jd 8d 6d 2d', 5],
+  ['Стрит', 'пять подряд', 'Tc 9d 8h 7s 6c', 5],
+  ['Тройка', 'три одного достоинства', '8h 8d 8s Kc 2d', 3],
+  ['Две пары', 'две пары разных достоинств', 'Jc Jh 4s 4d As', 4],
+  ['Пара', 'две одного достоинства', 'Ts Th Ac 9d 3h', 2],
+  ['Старшая карта', 'ничего не собралось', 'Ad Qs 9c 6h 3d', 1],
 ];
-const BET_POS: [number, number][] = [
-  [50, 72], [28, 68], [25, 62], [34, 31], [37, 23], [63, 23], [66, 31], [75, 62], [72, 68],
-];
-const HUES = ['#7b5bff', '#ffd33d', '#24ba70', '#ff5757', '#4cc3ff', '#ff8ad8', '#ff9f43', '#9be15d', '#c9a7ff'];
-const SUIT_CLASS = ['c', 'd', 'h', 's'];
-const SUIT_GLYPH = ['♣', '♦', '♥', '♠'];
-
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const rankLabel = (r: number) => (r === 12 ? 'А' : engineRankLabel(r));
-
-function face(code: string, size: string, extra = ''): string {
-  const c = fromCode(code);
-  const label = rankLabel(rankOf(c)) + SUIT_GLYPH[suitOf(c)];
-  return `<span class="k ${size} ${SUIT_CLASS[suitOf(c)]}${extra}" data-r="${rankLabel(rankOf(c))}" role="img" aria-label="${label}"></span>`;
-}
-
-const hueOf = (id: string) => {
-  let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return HUES[h % HUES.length]!;
-};
-
-const initialOf = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
-
-const fmtTime = (at: number) => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
 const playersWord = (n: number) => {
   const d = n % 10;
@@ -99,6 +94,16 @@ const playersWord = (n: number) => {
   if (d >= 2 && d <= 4 && (dd < 12 || dd > 14)) return 'игрока';
   return 'игроков';
 };
+
+const handsWord = (n: number) => {
+  const d = n % 10;
+  const dd = n % 100;
+  if (d === 1 && dd !== 11) return 'раздача';
+  if (d >= 2 && d <= 4 && (dd < 12 || dd > 14)) return 'раздачи';
+  return 'раздач';
+};
+
+const fmtTime = (at: number) => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
 /**
  * Telegram initData is URL-encoded ASCII. A dev login may carry a Cyrillic name, which a header cannot;
@@ -112,23 +117,39 @@ const buzz = {
     tg()?.HapticFeedback?.impactOccurred('heavy');
     setTimeout(() => tg()?.HapticFeedback?.impactOccurred('medium'), 120);
   },
+  tick: () => tg()?.HapticFeedback?.impactOccurred('light'),
   win: () => tg()?.HapticFeedback?.notificationOccurred?.('success'),
   error: () => tg()?.HapticFeedback?.notificationOccurred?.('error'),
+  felt: (kind: 'soft' | 'heavy') => tg()?.HapticFeedback?.impactOccurred(kind),
 };
 
 export function mountOnline(host: OnlineHost): OnlineApi {
   const env: OnlineEnv = readEnv();
   const root = host.root;
+  const CARD = '<span class="cw"><span class="c3"><span class="pc blank"></span><i class="cb"></i></span></span>';
   root.innerHTML = `
     <div class="obar" data-region="bar"></div>
     <div class="obody" data-region="body"></div>
-    <div class="odock" data-region="dock"></div>
+    <div class="ofelt felt" data-region="felt"></div>
+    <div class="odock" data-region="dock">
+      <div class="mine" hidden>
+        <button class="hole" type="button" data-do="peek" aria-label="Открыть свои карты">${CARD}${CARD}</button>
+        <div class="minfo" data-region="minfo"></div>
+      </div>
+      <div class="oacts" data-region="acts"></div>
+    </div>
     <div class="otoast" data-region="toast" aria-live="polite"></div>
     <div class="layer" data-region="sheet" hidden></div>`;
   const region = (name: string) => root.querySelector<HTMLElement>(`[data-region="${name}"]`)!;
   const barEl = region('bar');
   const bodyEl = region('body');
+  const feltEl = region('felt');
   const dockEl = region('dock');
+  const mineEl = dockEl.querySelector<HTMLElement>('.mine')!;
+  const holeEl = dockEl.querySelector<HTMLButtonElement>('.hole')!;
+  const holeCards = [...holeEl.querySelectorAll<HTMLElement>('.cw')];
+  const minfoEl = region('minfo');
+  const actsEl = region('acts');
   const toastEl = region('toast');
   const sheetEl = region('sheet');
   const painted = new Map<HTMLElement, string>();
@@ -138,12 +159,21 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     el.innerHTML = html;
   };
 
+  let look: Look = parseLook(host.read(LOOK_KEY));
+  const sounds = makeSounds(() => look.sound);
+  const applyLook = () => {
+    root.dataset.felt = look.felt;
+    root.dataset.back = look.back;
+  };
+  applyLook();
+
   let opened = false;
   let notice: Notice | null = null;
   let retryNotice: (() => void) | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let conn: Connection | null = null;
   let os: OnlineState | null = null;
+  let seen: TableView | null = null;
   let sheet: Sheet | null = null;
   let raising = false;
   let raiseTo = 0;
@@ -151,9 +181,11 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   let busy = false;
   let setup: { helper: boolean } | null = null;
   let wasMyTurn = false;
-  let seenBoard = '';
-  let seenResult = -1;
-  let seenResultPainted = -1;
+  let armed: Armed | null = null;
+  let peek = { hand: -1, up: false };
+  let lastTick = 0;
+  let seenWin = -1;
+  let evening: Evening | null = parseEvening(host.read(EVENING_KEY));
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   let clock: ReturnType<typeof setInterval> | null = null;
   const drafts = {
@@ -165,6 +197,47 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     blindsBig: '',
     issue: '',
   };
+
+  /* ---------- worker: helper and all-in odds ---------- */
+
+  let worker: Worker | null = null;
+  const jobs = new Latest<Query>();
+  const waiting = new Map<number, (odds: number[][]) => void>();
+  let oddsId = 0;
+  let equity: { key: string; value: number | null; vs: number } = { key: '', value: null, vs: 0 };
+
+  function getWorker(): Worker {
+    if (worker) return worker;
+    worker = new Worker(new URL('../worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (event: MessageEvent<Response>) => {
+      const r = event.data;
+      if (r.kind === 'odds') {
+        waiting.get(r.id)?.(r.odds);
+        waiting.delete(r.id);
+        return;
+      }
+      const { fresh, next } = jobs.settle(r.id);
+      if (next) worker!.postMessage({ id: next.id, kind: 'random', query: next.job } satisfies Request);
+      if (!fresh || r.kind !== 'random') return;
+      equity = { ...equity, value: r.analysis.equity.equity };
+      renderDock();
+    };
+    return worker;
+  }
+
+  const felt = mountFelt(feltEl, {
+    root,
+    sounds,
+    buzz: buzz.felt,
+    hole: () => holeCards,
+    odds: (hands, boards) =>
+      new Promise((resolve) => {
+        const id = --oddsId;
+        waiting.set(id, resolve);
+        getWorker().postMessage({ id, kind: 'odds', hands: hands.map((h) => h.map(fromCode)), boards: boards.map((b) => b.map(fromCode)) } satisfies Request);
+      }),
+    staged: () => renderDock(),
+  });
 
   /* ---------- server ---------- */
 
@@ -272,10 +345,12 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     conn?.stop();
     conn = null;
     os = null;
+    seen = null;
     sheet = null;
     raising = false;
     wasMyTurn = false;
-    seenBoard = '';
+    armed = null;
+    felt.reset();
   }
 
   function send(frame: ClientFrame): void {
@@ -295,8 +370,12 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       flash(errorText(os.error.code));
     }
     const t = os.table;
-    if (t && e.type === 'frame' && e.frame.t === 'state') onState(t);
+    if (!t || e.type !== 'frame' || e.frame.t !== 'state') return render();
+    const steps = seen && seen.id === t.id && before.phase === 'open' && !document.hidden ? stepsBetween(seen, t) : [];
+    seen = t;
+    onState(t);
     render();
+    felt.play(steps, t);
   }
 
   function onState(t: TableView): void {
@@ -310,17 +389,35 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       sheet = 'invite';
       host.changed();
     }
+    if (t.hand && peek.hand !== t.hand.id) peek = { hand: t.hand.id, up: false };
     const mine = myTurn(t);
+    armed = stillArmed(armed, t);
     if (mine && !wasMyTurn) {
-      buzz.turn();
       raiseTo = raiseOptions(t)?.min ?? 0;
+      const auto = armed && armedFrame(armed, t);
+      armed = null;
+      if (auto) send(auto);
+      else {
+        buzz.turn();
+        sounds.turn();
+      }
     }
     if (!mine) raising = false;
     wasMyTurn = mine;
+    lastTick = 0;
     const last = t.lastHand;
-    if (last && t.hand === null && last.id !== seenResult && seenResult !== -1 && (last.delta[t.you.userId] ?? 0) > 0) buzz.win();
-    if (last) seenResult = Math.max(seenResult, last.id);
-    else if (seenResult === -1) seenResult = 0;
+    if (last) {
+      const names: Record<string, string> = {};
+      for (const m of t.members) names[m.userId] = m.name;
+      const now = Date.now();
+      const next = addHand(eveningFor(evening, t.id, now), last, names, now);
+      if (next !== evening) {
+        evening = next;
+        host.write(EVENING_KEY, JSON.stringify(evening));
+      }
+      if (t.hand === null && last.id !== seenWin && seenWin !== -1 && (last.delta[t.you.userId] ?? 0) > 0) buzz.win();
+      seenWin = Math.max(seenWin, last.id);
+    } else if (seenWin === -1) seenWin = 0;
     if (!drafts.blindsSmall || sheet !== 'table') {
       drafts.blindsSmall = String(t.smallBlind);
       drafts.blindsBig = String(t.bigBlind);
@@ -341,44 +438,63 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   function render(): void {
     if (!opened) return;
     const t = notice ? null : (os?.table ?? null);
-    root.dataset.screen = notice ? 'notice' : os ? 'table' : 'lobby';
+    root.dataset.screen = notice ? 'notice' : os ? (t ? 'table' : 'loading') : 'lobby';
     root.dataset.link = os?.phase ?? 'none';
     paint(barEl, barView(t));
-    paint(bodyEl, notice ? noticeView(notice) : os ? (t ? feltView(t) : loadingView()) : lobbyView());
-    paint(dockEl, t ? dockView(t) : '');
+    paint(bodyEl, t ? '' : notice ? noticeView(notice) : os ? loadingView() : lobbyView());
+    if (t) felt.sync(t, Date.now(), os!.skew);
+    renderDock();
     renderSheet();
     tickClock();
     syncEquity();
   }
 
+  let sheetShown: Sheet | null = null;
+
   function renderSheet(): void {
-    const t = os?.table;
-    const show = !!sheet && !!t && !notice;
+    const t = os?.table ?? null;
+    const needsTable = sheet !== 'evening' && sheet !== 'look' && sheet !== 'ranks';
+    const show = !!sheet && (!needsTable || (!!t && !notice));
     sheetEl.hidden = !show;
     if (!show) {
       paint(sheetEl, '');
+      sheetShown = null;
       return;
     }
     const active = document.activeElement;
     if (active instanceof HTMLInputElement && sheetEl.contains(active)) return;
-    paint(sheetEl, `<div class="scrim" data-do="close-sheet"></div>${sheet === 'invite' ? inviteView(t!) : tableSheetView(t!)}`);
+    const body =
+      sheet === 'invite'
+        ? inviteView(t!)
+        : sheet === 'table'
+          ? tableSheetView(t!)
+          : sheet === 'look'
+            ? lookView()
+            : sheet === 'ranks'
+              ? ranksView(t)
+              : eveningView(t);
+    sheetEl.classList.toggle('still', sheetShown === sheet);
+    sheetShown = sheet;
+    paint(sheetEl, `<div class="scrim" data-do="close-sheet"></div>${body}`);
   }
 
   function barView(t: TableView | null): string {
-    const back = `<button class="ib" type="button" data-do="back" aria-label="К калькулятору"><svg><use href="#i-back" /></svg></button>`;
+    const calc = `<button class="ib tabbtn" type="button" data-do="calc" aria-label="Шансы: калькулятор, тренажёр и статистика"><svg><use href="#i-calc" /></svg><span>Шансы</span></button>`;
+    const sound = `<button class="ib" type="button" data-do="sound" aria-pressed="${look.sound}" aria-label="${look.sound ? 'Выключить звук' : 'Включить звук'}"><svg><use href="#i-${look.sound ? 'sound' : 'mute'}" /></svg></button>`;
     if (!t) {
       const dev = env.devName ? `<span class="devme">dev: ${esc(env.devName)}</span>` : '';
-      return `${back}<h2>Играть онлайн</h2>${dev}`;
+      return `${calc}<h2>Покер</h2>${dev}${sound}`;
     }
     const seated = t.seats.filter(Boolean).length;
     const link =
       os!.phase === 'open'
-        ? `${seated} ${playersWord(seated)} · блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}`
+        ? `${seated} ${playersWord(seated)} · ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}`
         : '<i class="spin"></i>переподключаюсь…';
-    return `${back}
-      <div class="otitle"><b>Стол ${t.running ? '' : '<em>пауза</em>'}</b><span>${link}</span></div>
+    return `${calc}
+      <div class="otitle"><b>Стол${t.running ? '' : ' <em>пауза</em>'}</b><span>${link}</span></div>
+      ${sound}
       <button class="ib" type="button" data-do="invite" aria-label="Позвать друзей"><svg><use href="#i-invite" /></svg></button>
-      <button class="ib" type="button" data-do="menu" aria-label="Игроки и настройки стола"><svg><use href="#i-people" /></svg></button>`;
+      <button class="ib" type="button" data-do="menu" aria-label="Стол, игроки и настройки"><svg><use href="#i-menu" /></svg></button>`;
   }
 
   function loadingView(): string {
@@ -387,11 +503,11 @@ export function mountOnline(host: OnlineHost): OnlineApi {
 
   function noticeView(n: Notice): string {
     const v = {
-      noServer: ['Сервер ещё не подключён', 'Игра с друзьями заработает, когда запустим сервер. Калькулятор шансов работает как обычно.', 'back', 'К калькулятору'],
-      noTelegram: ['Открой в Telegram', 'Играть можно из мини-приложения бота: так стол знает, кто за ним сидит.', 'back', 'К калькулятору'],
+      noServer: ['Сервер ещё не подключён', 'Игра с друзьями заработает, когда запустим сервер. Калькулятор шансов — во вкладке «Шансы».', 'calc', 'Открыть «Шансы»'],
+      noTelegram: ['Открой в Telegram', 'Играть можно из мини-приложения бота: так стол знает, кто за ним сидит.', 'calc', 'Открыть «Шансы»'],
       offline: ['Сервер не отвечает', 'Проверь интернет или попробуй чуть позже.', 'retry', 'Попробовать ещё'],
       notFound: ['Такого стола нет', 'Проверь код или попроси у друга новую ссылку.', 'lobby', 'Ко входу'],
-      unauthorized: ['Не получилось войти', 'Telegram не подтвердил вход. Закрой мини-приложение и открой снова.', 'back', 'К калькулятору'],
+      unauthorized: ['Не получилось войти', 'Telegram не подтвердил вход. Закрой мини-приложение и открой снова.', 'calc', 'Открыть «Шансы»'],
     }[n];
     return `<div class="notice">
       <span class="nico"><svg><use href="#i-${n === 'noServer' ? 'plug' : n === 'offline' ? 'cloud' : 'table'}" /></svg></span>
@@ -411,7 +527,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       : '';
     return `<div class="lobby">
       <section class="ocard intro">
-        <div class="fan" aria-hidden="true">${face('Ah', 'mid', ' t1')}${face('Ks', 'mid', ' t2')}</div>
+        <div class="fan" aria-hidden="true">${face('Ah', ' t1')}${face('Ks', ' t2')}</div>
         <h3>Покер со своими</h3>
         <p>До девяти за столом. Фишки ненастоящие, их раздаёт тот, кто создал стол.</p>
       </section>
@@ -436,166 +552,55 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           <button class="cta" type="button" data-do="join">Войти</button>
         </div>
       </section>
+      <button class="link other" type="button" data-do="ranks">Комбинации покера</button>
     </div>`;
-  }
-
-  /* ----- felt ----- */
-
-  function seatView(t: TableView, seat: number, at: number): string {
-    const s = t.seats[seat];
-    const [x, y] = SEAT_POS[at]!;
-    const pos = `style="--x:${x}%;--y:${y}%"`;
-    if (!s) {
-      if (t.you.seat !== null) return `<div class="seat empty quiet" ${pos} aria-hidden="true"></div>`;
-      return `<button class="seat empty" type="button" ${pos} data-do="sit" data-seat="${seat}" aria-label="Сесть на место ${seat + 1}"><i>+</i><small>сесть</small></button>`;
-    }
-    const h = t.hand;
-    const last = t.lastHand;
-    const result = h === null && last !== null;
-    const me = seat === t.you.seat;
-    const shown = result ? last.shown[s.userId] : undefined;
-    const delta = result ? (last.delta[s.userId] ?? 0) : 0;
-    const won = result && last.pots.some((p) => p.winners.includes(s.userId));
-    const turn = h !== null && h.toActSeat === seat;
-    const cls = [
-      'seat',
-      me && 'me',
-      turn && 'turn',
-      s.inHand && s.folded && 'folded',
-      (s.sittingOut || !s.online) && 'away',
-      won && 'won',
-      shown && !me && 'shown',
-    ]
-      .filter(Boolean)
-      .join(' ');
-    let top: string;
-    if (shown && !me) top = `<div class="pair">${shown.cards.map((c) => face(c, 'sm')).join('')}</div>`;
-    else {
-      const backs = h && s.inHand && !s.folded && !me ? '<span class="backs"><i></i><i></i></span>' : '';
-      top = `<div class="ava" style="--hue:${hueOf(s.userId)}"><b>${esc(initialOf(s.name))}</b>${turn ? '<i class="ring" data-clock="ring"></i>' : ''}${backs}</div>`;
-    }
-    const note = shown
-      ? categoryName(shown.category)
-      : s.allIn
-        ? 'ва-банк'
-        : s.inHand && s.folded
-          ? 'пас'
-          : !s.online
-            ? 'не в сети'
-            : s.sittingOut
-              ? 'отошёл'
-              : '';
-    const dealer = h !== null && h.button === seat;
-    return `<div class="${cls}" ${pos}>
-      ${top}
-      <div class="tag"><b>${esc(s.name)}</b><span>${chipsText(s.chips)}</span></div>
-      ${note ? `<em class="note">${note}</em>` : ''}
-      ${dealer ? '<i class="dealer" aria-label="дилер">D</i>' : ''}
-      ${result && delta !== 0 ? `<strong class="delta ${delta > 0 ? 'up' : 'down'}${last.id !== seenResultPainted ? ' pop' : ''}">${signed(delta)}</strong>` : ''}
-    </div>`;
-  }
-
-  function betsView(t: TableView, order: number[]): string {
-    const h = t.hand;
-    if (!h) return '';
-    return order
-      .map((seat, at) => {
-        const s = t.seats[seat];
-        if (!s || s.bet <= 0) return '';
-        const [x, y] = BET_POS[at]!;
-        const blind = h.street === 'preflop' && (seat === h.sbSeat || seat === h.bbSeat) && !h.actions.some((a) => a.seat === seat && a.street === 'preflop' && a.action !== 'sb' && a.action !== 'bb');
-        return `<span class="bet${blind ? ' blind' : ''}" style="--x:${x}%;--y:${y}%"><i></i>${chipsText(s.bet)}</span>`;
-      })
-      .join('');
-  }
-
-  function boardView(cards: string[], handId: number, animate: boolean): string {
-    const key = `${handId}:${cards.length}`;
-    const prev = seenBoard.startsWith(`${handId}:`) ? Number(seenBoard.split(':')[1]) : 0;
-    if (animate) seenBoard = key;
-    const slots = Array.from({ length: 5 }, (_, i) => {
-      const c = cards[i];
-      if (!c) return '<span class="k mid e" data-l=""></span>';
-      const fresh = animate && i >= prev ? ` deal" style="--i:${i - prev}` : '';
-      return face(c, 'mid', fresh);
-    });
-    return `<div class="board">${slots.join('')}</div>`;
-  }
-
-  function middleView(t: TableView): string {
-    const h = t.hand;
-    if (h) {
-      const pots = shownPots(h, t.seats);
-      const potLine = pots.length
-        ? pots.map((p, i) => `<span class="pot${i ? ' side' : ''}"><small>${i ? 'побочный' : 'банк'}</small>${chipsText(p.amount)}</span>`).join('')
-        : `<span class="pot"><small>банк</small>${chipsText(h.pot)}</span>`;
-      return `<div class="pile">
-        <div class="pots">${potLine}</div>
-        ${boardView(h.board, h.id, true)}
-        <p class="status" data-clock="status">${esc(statusLine(t, Date.now(), os!.skew))}</p>
-      </div>`;
-    }
-    const last = t.lastHand;
-    if (last) {
-      const lines = resultLines(t)
-        .map((r) => {
-          const who = r.winners.map((id) => esc(id === t.you.userId ? 'Ты' : nameOf(t, id)));
-          const names = who.length > 1 ? `${who.slice(0, -1).join(', ')} и ${who.at(-1)}` : who[0];
-          const verb = who.length > 1 ? 'делят' : who[0] === 'Ты' ? 'забираешь' : 'забирает';
-          const what = r.category !== null ? ` · ${categoryName(r.category)}` : '';
-          return `<li${r.main ? '' : ' class="side"'}><b>${names}</b> ${verb} ${r.main ? '' : 'побочный '}${chipsText(r.amount)}${what}</li>`;
-        })
-        .join('');
-      return `<div class="pile">
-        ${boardView(last.board, last.id, false)}
-        <ul class="wins">${lines}</ul>
-        <p class="status" data-clock="status">${esc(statusLine(t, Date.now(), os!.skew))}</p>
-      </div>`;
-    }
-    return `<div class="pile">
-      ${boardView([], 0, false)}
-      <p class="status" data-clock="status">${esc(statusLine(t, Date.now(), os!.skew))}</p>
-    </div>`;
-  }
-
-  function feltView(t: TableView): string {
-    const order = screenOrder(t);
-    const html = `<div class="felt${t.hand ? ' live' : ''}">
-      <div class="rail" aria-hidden="true"></div>
-      ${middleView(t)}
-      ${betsView(t, order)}
-      ${order.map((seat, at) => seatView(t, seat, at)).join('')}
-    </div>`;
-    if (t.lastHand && t.hand === null) seenResultPainted = t.lastHand.id;
-    return html;
   }
 
   /* ----- dock ----- */
 
-  let equity: { key: string; value: number | null; vs: number } = { key: '', value: null, vs: 0 };
+  /** My cards are face up when I turned them, or when everyone sees them anyway. */
+  function holeUp(t: TableView): boolean {
+    const stage = felt.stage();
+    if (stage && t.you.seat !== null && stage.hands.has(t.you.seat)) return true;
+    if (!t.hand && t.lastHand?.shown[t.you.userId]) return true;
+    return !!t.hand && peek.hand === t.hand.id && peek.up;
+  }
 
-  function mineView(t: TableView): string {
-    const me = t.you.seat !== null ? t.seats[t.you.seat] : null;
-    if (!me) return '';
-    const last = t.lastHand;
-    const shownMine = t.hand === null && last ? last.shown[t.you.userId] : undefined;
-    const hole = t.you.hole ?? shownMine?.cards ?? null;
-    const cards = hole
-      ? hole.map((c) => face(c, '', me.folded && t.hand ? ' dim' : '')).join('')
-      : '<span class="k e" data-l=""></span><span class="k e" data-l=""></span>';
-    const sub = shownMine ? categoryName(shownMine.category) : me.folded && t.hand ? 'пас' : me.allIn ? 'ва-банк' : '';
+  function renderDock(): void {
+    const t = notice ? null : (os?.table ?? null);
+    const me = t && t.you.seat !== null ? t.seats[t.you.seat] : null;
+    mineEl.hidden = !me;
+    if (!t) return paint(actsEl, '');
+    if (me) {
+      const stage = felt.stage();
+      const shown = !t.hand ? t.lastHand?.shown[t.you.userId] : undefined;
+      const hole = t.you.hole ?? shown?.cards ?? null;
+      const up = !!hole && holeUp(t);
+      holeCards.forEach((cw, k) => setCard(cw.firstElementChild as HTMLElement, hole?.[k] ?? null, up));
+      holeEl.classList.toggle('none', !hole);
+      holeEl.classList.toggle('dim', !!t.hand && me.folded);
+      holeEl.disabled = !t.you.hole || !!stage;
+      holeEl.setAttribute('aria-label', up ? 'Спрятать свои карты' : 'Открыть свои карты');
+      paint(minfoEl, mineInfo(t, hole, up));
+    }
+    paint(actsEl, actsView(t));
+  }
+
+  function mineInfo(t: TableView, hole: string[] | null, up: boolean): string {
+    const me = t.seats[t.you.seat!]!;
+    const stage = felt.stage();
+    const board = stage ? stage.board.slice(0, stage.seen) : (t.hand?.board ?? t.lastHand?.board ?? []);
+    let label = '';
+    if (hole && up && !(t.hand && me.folded)) label = handLabel([...hole, ...board]);
+    else if (hole && !up && t.you.hole) label = 'Нажми, чтобы посмотреть';
     const eq =
-      t.helper && t.hand && t.you.hole && !me.folded && equity.vs > 0
-        ? `<div class="eqbox${equity.value === null ? ' pending' : ''}" aria-label="Шансы на победу">
-            <span class="eq"><span class="n">${equity.value === null ? '··' : (equity.value * 100).toFixed(0)}</span><span class="u">%</span></span>
-            <small>против ${equity.vs}</small>
-          </div>`
+      t.helper && t.hand && t.you.hole && up && !me.folded && equity.vs > 0 && !stage
+        ? `<span class="oeq${equity.value === null ? ' pending' : ''}" aria-label="Шансы на победу"><b>${equity.value === null ? '··' : (equity.value * 100).toFixed(0)}</b>%<small>против ${equity.vs}</small></span>`
         : '';
-    return `<div class="mine">
-      <div class="hole">${cards}</div>
-      <div class="who"><b>${esc(me.name)}</b><span>${chipsText(me.chips)} фишек</span>${sub ? `<em>${sub}</em>` : ''}</div>
-      ${eq}
-    </div>`;
+    const state = t.hand && me.folded ? 'пас' : me.allIn && t.hand ? 'олл-ин' : '';
+    const chips = stage?.hands.has(t.you.seat!) ? 'олл-ин' : `${chipsText(me.chips)}${state ? ` · ${state}` : ''}`;
+    return `<p class="made${up ? '' : ' hint'}">${esc(label)}</p>
+      <div class="mrow2">${eq}<span class="whoami">${avatar(me.userId, me.name, me.photo)}<span><b>${esc(me.name)}</b><small>${chips}</small></span></span></div>`;
   }
 
   function actsView(t: TableView): string {
@@ -603,8 +608,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const l = t.you.legal;
     if (l && myTurn(t) && me) {
       const o = raiseOptions(t);
-      const clockBar = '<i class="clockbar" data-clock="bar"></i>';
-      if (raising && o) return clockBar + raiseView(o);
+      if (raising && o) return raiseView(o);
       const move = passiveMove(l, me.chips);
       const passive =
         move.action === 'check'
@@ -613,7 +617,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       const raise = o
         ? `<button class="act up" type="button" data-do="raise-open"><b>${o.bet ? 'Ставка' : 'Рейз'}</b><span>от ${chipsText(o.min)}</span></button>`
         : '';
-      return `${clockBar}<div class="btns">
+      return `<div class="btns">
         <button class="act no" type="button" data-do="fold"><b>Фолд</b></button>
         ${passive}${raise}
       </div>`;
@@ -621,7 +625,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const quiet = (text: string, button = '') => `<div class="quietrow"><p>${text}</p>${button}</div>`;
     if (t.you.isCreator && !t.running && !t.hand) {
       const ready = readyPlayers(t);
-      const hint = ready >= 2 ? `С фишками за столом: ${ready}. Можно начинать` : 'Нужны двое с фишками — выдай их в «Игроках»';
+      const hint = ready >= 2 ? `С фишками за столом: ${ready}. Можно начинать` : 'Нужны двое с фишками — выдай их в меню стола';
       return quiet(hint, `<button class="cta" type="button" data-do="start" ${ready >= 2 ? '' : 'disabled'}>Начать игру</button>`);
     }
     if (!me) return quiet('Выбери свободное место за столом');
@@ -631,7 +635,16 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         ? quiet('У тебя нет фишек', `<button class="cta" type="button" data-do="menu">Выдать</button>`)
         : quiet('Фишек нет. Попроси создателя стола выдать');
     }
-    if (t.hand && me.inHand && !me.folded) return quiet(me.allIn ? 'Ты ва-банк, ждём вскрытия' : 'Ждём свой ход');
+    if (canPreAct(t)) {
+      const pre = (Object.keys(PRE_LABEL) as PreAction[])
+        .map((k) => {
+          const on = armed?.kind === k;
+          return `<button type="button" class="pre${on ? ' on' : ''}" aria-pressed="${on}" data-do="pre" data-pre="${k}"><i></i>${PRE_LABEL[k]}</button>`;
+        })
+        .join('');
+      return `<div class="prerow">${pre}</div>`;
+    }
+    if (t.hand && me.inHand && !me.folded) return quiet(me.allIn ? 'Ты олл-ин, ждём вскрытия' : 'Ждём свой ход');
     if (t.hand) return quiet('Ждём следующую раздачу');
     return `<div class="quietrow"><p data-clock="status">${esc(statusLine(t, Date.now(), os!.skew))}</p></div>`;
   }
@@ -641,7 +654,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const presets = o.presets
       .map((p) => `<button type="button" class="${p.to === to ? 'on' : ''}" data-do="raise-preset" data-to="${p.to}">${p.label}<small>${chipsText(p.to)}</small></button>`)
       .join('');
-    const verb = to >= o.max ? 'Ва-банк' : o.bet ? 'Ставка' : 'Рейз до';
+    const verb = to >= o.max ? 'Олл-ин' : o.bet ? 'Ставка' : 'Рейз до';
     return `<div class="raise">
       <div class="seg txt presets">${presets}</div>
       <div class="slide">
@@ -656,11 +669,11 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     </div>`;
   }
 
-  function dockView(t: TableView): string {
-    return `${mineView(t)}${actsView(t)}`;
-  }
-
   /* ----- sheets ----- */
+
+  const sheetHead = (id: string, title: string, sub: string) => `<i class="grab"></i>
+      <div class="shh"><div><b id="${id}">${title}</b><span>${sub}</span></div>
+        <button class="ib sm" type="button" data-do="close-sheet" aria-label="Закрыть"><svg><use href="#i-x" /></svg></button></div>`;
 
   function inviteView(t: TableView): string {
     const link = inviteLink(env.bot, env.app, t.id);
@@ -672,15 +685,13 @@ export function mountOnline(host: OnlineHost): OnlineApi {
            <button class="cta" type="button" data-do="share" data-text="${esc(link)}">Отправить другу</button>
          </div>`
       : `<div class="codebox"><small>код стола</small><b>${code}</b></div>
-         <p class="note">Ссылка-приглашение появится, когда у бота настроят мини-приложение. Пока друг открывает «Играть онлайн» и вводит этот код.</p>
+         <p class="note">Ссылка-приглашение появится, когда у бота настроят мини-приложение. Пока друг открывает игру и вводит этот код.</p>
          <div class="arow">
            ${import.meta.env.DEV ? `<button class="link" type="button" data-do="copy" data-text="${esc(`${location.origin}${location.pathname}?table=${t.id}`)}">Ссылка для браузера</button>` : '<span></span>'}
            <button class="cta" type="button" data-do="copy" data-text="${t.id}">Скопировать код</button>
          </div>`;
     return `<section class="sheet osheet" role="dialog" aria-modal="true" aria-labelledby="invite-title">
-      <i class="grab"></i>
-      <div class="shh"><div><b id="invite-title">Позвать за стол</b><span>Блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)} · до 9 игроков</span></div>
-        <button class="ib sm" type="button" data-do="close-sheet" aria-label="Закрыть"><svg><use href="#i-x" /></svg></button></div>
+      ${sheetHead('invite-title', 'Позвать за стол', `Блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)} · до 9 игроков`)}
       ${body}
     </section>`;
   }
@@ -689,6 +700,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const creator = t.you.isCreator;
     const me = t.you.seat !== null ? t.seats[t.you.seat] : null;
     const members = [...t.members].sort((a, b) => (a.seat ?? 99) - (b.seat ?? 99));
+    const photoOf = (id: string) => t.seats.find((s) => s?.userId === id)?.photo ?? null;
     const rows = members
       .map((m) => {
         const busyInHand = !!t.hand && m.seat !== null && !!t.seats[m.seat]?.inHand;
@@ -713,7 +725,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         const where = m.seat !== null ? `место ${m.seat + 1}` : 'смотрит';
         return `<li class="${open ? 'open' : ''}">
           <div class="mrow">
-            <span class="ava sm" style="--hue:${hueOf(m.userId)}"><b>${esc(initialOf(m.name))}</b>${m.online ? '' : '<i class="off"></i>'}</span>
+            <span class="ava sm${m.online ? '' : ' off'}">${avatar(m.userId, m.name, photoOf(m.userId))}</span>
             <span class="mname"><b>${esc(m.name)}${m.userId === t.you.userId ? ' <em>ты</em>' : ''}${m.userId === t.creatorId ? ' <em>создатель</em>' : ''}</b><small>${where}</small></span>
             <span class="mchips">${chipsText(m.chips)}</span>
             ${plus}
@@ -738,7 +750,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
             <label class="fld"><span>Большой</span><input data-draft="blindsBig" inputmode="numeric" autocomplete="off" value="${esc(drafts.blindsBig)}" /></label>
           </div>
           <div class="optrow">
-            <span><b>Подсказка шансов</b><small>для всех за столом</small></span>
+            <span><b>Подсказка шансов</b><small>каждый видит только свои шансы</small></span>
             <button type="button" class="switch" role="switch" aria-checked="${t.helper}" data-do="toggle-helper" aria-label="Подсказка шансов"><i></i></button>
           </div>
         </div>`
@@ -759,10 +771,13 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           .join('')}</ul>`
       : '<p class="note">Фишки ещё никому не выдавали</p>';
     return `<section class="sheet osheet tall" role="dialog" aria-modal="true" aria-labelledby="table-title">
-      <i class="grab"></i>
-      <div class="shh"><div><b id="table-title">Стол</b><span>код ${t.id} · блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}${t.helper ? ' · подсказка включена' : ''}</span></div>
-        <button class="ib sm" type="button" data-do="close-sheet" aria-label="Закрыть"><svg><use href="#i-x" /></svg></button></div>
+      ${sheetHead('table-title', 'Стол', `код ${t.id} · блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}${t.helper ? ' · подсказка включена' : ''}`)}
       <div class="sbody">
+        <div class="otiles">
+          <button type="button" data-do="ranks"><svg><use href="#i-ranks" /></svg>Комбинации</button>
+          <button type="button" data-do="evening"><svg><use href="#i-hist" /></svg>Итоги вечера</button>
+          <button type="button" data-do="look"><svg><use href="#i-felt" /></svg>Вид стола</button>
+        </div>
         ${game}
         <div class="sgroup"><p class="lbl">Игроки · ${t.members.length}</p><ul class="members">${rows}</ul></div>
         ${seat}
@@ -772,18 +787,82 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     </section>`;
   }
 
+  function lookView(): string {
+    const felts = FELTS.map(
+      (f) => `<button type="button" class="swatch felt-${f.id}${look.felt === f.id ? ' on' : ''}" aria-pressed="${look.felt === f.id}" data-do="felt" data-id="${f.id}"><i></i><span>${f.name}</span></button>`,
+    ).join('');
+    const backs = BACKS.map(
+      (b) => `<button type="button" class="swatch back-${b.id}${look.back === b.id ? ' on' : ''}" aria-pressed="${look.back === b.id}" data-do="back" data-id="${b.id}"><i class="cb"></i><span>${b.name}</span></button>`,
+    ).join('');
+    return `<section class="sheet osheet" role="dialog" aria-modal="true" aria-labelledby="look-title">
+      ${sheetHead('look-title', 'Вид стола', 'Только у тебя, на этом телефоне')}
+      <div class="sgroup"><p class="lbl">Сукно</p><div class="swatches felts">${felts}</div></div>
+      <div class="sgroup"><p class="lbl">Рубашка карт</p><div class="swatches backs">${backs}</div></div>
+      <div class="optrow">
+        <span><b>Звуки</b><small>раздача, фишки, твой ход, выигрыш</small></span>
+        <button type="button" class="switch" role="switch" aria-checked="${look.sound}" data-do="sound" aria-label="Звуки"><i></i></button>
+      </div>
+    </section>`;
+  }
+
+  function ranksView(t: TableView | null): string {
+    const hole = t?.you.hole;
+    const mine = hole && t?.hand && peek.hand === t.hand.id && peek.up ? evaluate([...hole, ...t.hand.board].map(fromCode)) : null;
+    const row = mine === null ? -1 : handLabel([...hole!, ...t!.hand!.board]) === 'Роял-флеш' ? 0 : 9 - categoryOf(mine);
+    const rows = RANKS.map(([name, what, cards, lead], i) => {
+      const faces = cards
+        .split(' ')
+        .map((c, k) => face(c, k < lead ? '' : ' off'))
+        .join('');
+      return `<li class="${i === row ? 'on' : ''}"><span class="rn"><b>${name}</b><small>${i === row ? 'у тебя сейчас' : what}</small></span><span class="rc">${faces}</span></li>`;
+    }).join('');
+    return `<section class="sheet osheet tall" role="dialog" aria-modal="true" aria-labelledby="ranks-title">
+      ${sheetHead('ranks-title', 'Комбинации', 'Сверху самая сильная. Из 7 карт берутся лучшие 5')}
+      <div class="sbody"><ol class="oranks">${rows}</ol>
+        <p class="note">Если комбинации равны, выигрывает старшая карта в ней, потом кикер. Масти не старше друг друга.</p></div>
+    </section>`;
+  }
+
+  function eveningView(t: TableView | null): string {
+    const e = evening;
+    const rows = e
+      ? standings(e)
+          .map((r, i) => {
+            const me = r.userId === (t?.you.userId ?? os?.me?.userId);
+            return `<li class="${me ? 'me' : ''}"><span class="place">${i + 1}</span><span class="who">${esc(r.name)}${me ? ' <em>ты</em>' : ''}</span><b class="${r.net > 0 ? 'up' : r.net < 0 ? 'down' : ''}">${signed(r.net)}</b></li>`;
+          })
+          .join('')
+      : '';
+    const big = e?.biggest
+      ? `<div class="bigpot"><small>Самый крупный банк</small><b>${chipsText(e.biggest.amount)}</b><span>${e.biggest.winners.map((id) => esc(e.names[id] ?? 'Игрок')).join(' и ')}${e.biggest.category !== null ? ` · ${categoryName(e.biggest.category)}` : ''}</span></div>`
+      : '';
+    const sub = e && e.hands ? `${e.hands} ${handsWord(e.hands)} с ${fmtTime(e.startedAt)}` : 'Раздач ещё не было';
+    return `<section class="sheet osheet tall" role="dialog" aria-modal="true" aria-labelledby="evening-title">
+      ${sheetHead('evening-title', 'Итоги вечера', sub)}
+      <div class="sbody">
+        ${big}
+        ${rows ? `<ol class="standings">${rows}</ol>` : '<p class="note">Когда сыграете первую раздачу, здесь появится, кто сколько выиграл.</p>'}
+        <p class="note">Считаются раздачи, которые застал этот телефон. Новый вечер начинается после шести часов без игры.</p>
+      </div>
+    </section>`;
+  }
+
   /* ---------- clock ---------- */
 
   function tickClock(): void {
     const t = os?.table;
-    const left = t ? timeLeft(t, os!.skew, Date.now()) : null;
-    const share = left === null ? 0 : left / 30_000;
-    for (const el of root.querySelectorAll<HTMLElement>('[data-clock]')) {
-      if (el.dataset.clock === 'status') {
-        if (t) el.textContent = statusLine(t, Date.now(), os!.skew) + (left !== null && t.hand?.toActSeat !== null ? ` · ${Math.ceil(left / 1000)} с` : '');
-      } else {
-        el.style.setProperty('--left', share.toFixed(3));
-        el.classList.toggle('hurry', left !== null && left < 8000);
+    const now = Date.now();
+    const left = t ? timeLeft(t, os!.skew, now) : null;
+    if (t) {
+      const line = statusLine(t, now, os!.skew) + (left !== null && t.hand?.toActSeat !== null ? ` · ${Math.ceil(left / 1000)} с` : '');
+      felt.tickStatus(line);
+      for (const el of root.querySelectorAll<HTMLElement>('[data-clock="status"]')) el.textContent = statusLine(t, now, os!.skew);
+      if (left !== null && myTurn(t)) {
+        const s = Math.ceil(left / 1000);
+        if (s <= 5 && s >= 1 && s !== lastTick) {
+          lastTick = s;
+          buzz.tick();
+        }
       }
     }
     const want = opened && !!t && (left !== null || t.nextHandAt !== null);
@@ -795,9 +874,6 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   }
 
   /* ---------- equity helper ---------- */
-
-  let worker: Worker | null = null;
-  const jobs = new Latest<Query>();
 
   function syncEquity(): void {
     const t = os?.table;
@@ -817,19 +893,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     equity = { key, value: null, vs };
     if (vs === 0) return;
     const query: Query = { hero: [fromCode(hole[0]!), fromCode(hole[1]!)], board: t.hand.board.map(fromCode), dead: [], opponents: vs, style: DEFAULT_STYLE };
-    if (!worker) {
-      worker = new Worker(new URL('../worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (event: MessageEvent<Response>) => {
-        const r = event.data;
-        const { fresh, next } = jobs.settle(r.id);
-        if (next) worker!.postMessage({ id: next.id, kind: 'random', query: next.job } satisfies Request);
-        if (!fresh || r.kind !== 'random') return;
-        equity = { ...equity, value: r.analysis.equity.equity };
-        if (os?.table) paint(dockEl, dockView(os.table));
-      };
-    }
     const post = jobs.submit(query);
-    if (post) worker.postMessage({ id: post.id, kind: 'random', query: post.job } satisfies Request);
+    if (post) getWorker().postMessage({ id: post.id, kind: 'random', query: post.job } satisfies Request);
   }
 
   /* ---------- events ---------- */
@@ -863,13 +928,20 @@ export function mountOnline(host: OnlineHost): OnlineApi {
 
   function setRaise(value: number, o: RaiseOptions): void {
     raiseTo = snapRaise(value, o);
-    const verb = raiseTo >= o.max ? 'Ва-банк' : o.bet ? 'Ставка' : 'Рейз до';
-    const range = dockEl.querySelector<HTMLInputElement>('[data-raise]');
+    const verb = raiseTo >= o.max ? 'Олл-ин' : o.bet ? 'Ставка' : 'Рейз до';
+    const range = actsEl.querySelector<HTMLInputElement>('[data-raise]');
     if (range && Number(range.value) !== raiseTo) range.value = String(raiseTo);
-    dockEl.querySelector('[data-raise-verb]')!.textContent = verb;
-    dockEl.querySelector('[data-raise-to]')!.textContent = chipsText(raiseTo);
-    for (const b of dockEl.querySelectorAll<HTMLButtonElement>('[data-do="raise-preset"]')) b.classList.toggle('on', Number(b.dataset.to) === raiseTo);
-    painted.delete(dockEl);
+    actsEl.querySelector('[data-raise-verb]')!.textContent = verb;
+    actsEl.querySelector('[data-raise-to]')!.textContent = chipsText(raiseTo);
+    for (const b of actsEl.querySelectorAll<HTMLButtonElement>('[data-do="raise-preset"]')) b.classList.toggle('on', Number(b.dataset.to) === raiseTo);
+    painted.delete(actsEl);
+  }
+
+  function openSheet(next: Sheet): void {
+    sheet = next;
+    issueFor = null;
+    render();
+    host.changed();
   }
 
   function closeSheet(): void {
@@ -880,13 +952,34 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     host.changed();
   }
 
-  function closeSection(): void {
-    opened = false;
-    root.hidden = true;
-    if (clock) clearInterval(clock);
-    clock = null;
-    host.changed();
+  function saveLook(next: Partial<Look>): void {
+    look = { ...look, ...next };
+    host.write(LOOK_KEY, JSON.stringify(look));
+    applyLook();
+    render();
   }
+
+  /** Leaving a table ends its evening on this phone: show how it went, if anything was played. */
+  function summaryAfterLeaving(): void {
+    if (evening && evening.hands > 0) openSheet('evening');
+  }
+
+  function act(frame: ClientFrame): void {
+    host.haptic.tap('medium');
+    armed = null;
+    send(frame);
+  }
+
+  root.addEventListener('pointerdown', () => sounds.unlock(), { passive: true });
+
+  root.addEventListener(
+    'error',
+    (event) => {
+      const img = event.target;
+      if (img instanceof HTMLImageElement && img.closest('.face')) img.remove();
+    },
+    true,
+  );
 
   root.addEventListener('click', (event) => {
     const el = (event.target as HTMLElement).closest<HTMLElement>('[data-do]');
@@ -894,9 +987,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const t = os?.table ?? null;
     const d = el.dataset;
     switch (d.do) {
-      case 'back':
+      case 'calc':
         host.haptic.select();
-        return closeSection();
+        return host.toCalc();
       case 'retry':
         host.haptic.select();
         return retryNow();
@@ -906,7 +999,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         host.write(LAST_KEY, '');
         notice = null;
         render();
-        return host.changed();
+        host.changed();
+        return summaryAfterLeaving();
       case 'blinds-preset':
         host.haptic.select();
         drafts.small = d.s!;
@@ -930,13 +1024,27 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         return void join(d.id!);
       case 'invite':
       case 'menu':
+      case 'look':
+      case 'ranks':
+      case 'evening':
         host.haptic.select();
-        sheet = d.do === 'invite' ? 'invite' : 'table';
-        issueFor = null;
-        render();
-        return host.changed();
+        return openSheet(d.do === 'menu' ? 'table' : (d.do as Sheet));
       case 'close-sheet':
         return closeSheet();
+      case 'sound':
+        host.haptic.select();
+        saveLook({ sound: !look.sound });
+        if (look.sound) {
+          sounds.unlock();
+          sounds.chip();
+        }
+        return;
+      case 'felt':
+        host.haptic.select();
+        return saveLook({ felt: d.id as Look['felt'] });
+      case 'back':
+        host.haptic.select();
+        return saveLook({ back: d.id as Look['back'] });
       case 'copy':
         host.haptic.tap();
         return copy(d.text!);
@@ -961,7 +1069,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       case 'leave':
         host.haptic.tap();
         send({ t: 'leave' });
-        return closeSheet();
+        closeSheet();
+        return summaryAfterLeaving();
       case 'toggle-helper':
         host.haptic.select();
         if (t) send({ t: 'helper', on: !t.helper });
@@ -990,15 +1099,26 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         (document.activeElement as HTMLElement | null)?.blur?.();
         return render();
       }
+      case 'peek': {
+        if (!t?.hand || !t.you.hole) return;
+        host.haptic.select();
+        peek = { hand: t.hand.id, up: !(peek.hand === t.hand.id && peek.up) };
+        sounds.flip();
+        return renderDock();
+      }
+      case 'pre': {
+        if (!t) return;
+        host.haptic.select();
+        const kind = d.pre as PreAction;
+        armed = armed?.kind === kind ? null : arm(kind, t);
+        return renderDock();
+      }
       case 'fold':
-        host.haptic.tap('medium');
-        return send({ t: 'act', action: 'fold' });
+        return act({ t: 'act', action: 'fold' });
       case 'check':
-        host.haptic.tap('medium');
-        return send({ t: 'act', action: 'check' });
+        return act({ t: 'act', action: 'check' });
       case 'call':
-        host.haptic.tap('medium');
-        return send({ t: 'act', action: 'call' });
+        return act({ t: 'act', action: 'call' });
       case 'raise-open': {
         if (!t) return;
         const o = raiseOptions(t);
@@ -1006,12 +1126,12 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         host.haptic.select();
         raising = true;
         raiseTo = Math.max(o.min, Math.min(o.max, raiseTo || o.min));
-        return render();
+        return renderDock();
       }
       case 'raise-close':
         host.haptic.select();
         raising = false;
-        return render();
+        return renderDock();
       case 'raise-preset':
       case 'raise-step': {
         const o = t && raiseOptions(t);
@@ -1023,9 +1143,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       case 'raise-send': {
         const o = t && raiseOptions(t);
         if (!o) return;
-        host.haptic.tap('medium');
         raising = false;
-        return send(raiseFrame(o, snapRaise(raiseTo, o)));
+        return act(raiseFrame(o, snapRaise(raiseTo, o)));
       }
     }
   });
@@ -1090,14 +1209,20 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       } else render();
     },
     isOpen: () => opened,
+    hasBack: () => opened && (raising || !!sheet),
     back() {
       if (raising) {
         raising = false;
-        return render();
+        return renderDock();
       }
-      if (sheet) return closeSheet();
-      closeSection();
+      if (sheet) closeSheet();
+    },
+    hide() {
+      opened = false;
+      root.hidden = true;
+      if (clock) clearInterval(clock);
+      clock = null;
+      host.changed();
     },
   };
 }
-

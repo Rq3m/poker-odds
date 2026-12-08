@@ -1,0 +1,93 @@
+/** Table sounds, all made on the spot with Web Audio: a card swish, a chip clack, a flip, a chime, a win. */
+export interface Sounds {
+  deal(): void;
+  chip(): void;
+  flip(): void;
+  turn(): void;
+  win(): void;
+  /** iOS lets audio start only inside a tap: call on the first one. */
+  unlock(): void;
+}
+
+export function makeSounds(enabled: () => boolean): Sounds {
+  let ctx: AudioContext | null = null;
+  let noise: AudioBuffer | null = null;
+  let lastChip = 0;
+
+  const ready = (): AudioContext | null => {
+    if (!enabled() || !ctx || ctx.state !== 'running') return null;
+    return ctx;
+  };
+
+  function hiss(at: number, length: number, from: number, to: number, level: number): void {
+    const a = ctx!;
+    const src = a.createBufferSource();
+    src.buffer = noise;
+    const band = a.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 1.4;
+    band.frequency.setValueAtTime(from, at);
+    band.frequency.exponentialRampToValueAtTime(to, at + length);
+    const gain = a.createGain();
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(level, at + length * 0.25);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    src.connect(band).connect(gain).connect(a.destination);
+    src.start(at, Math.random() * 0.5, length + 0.02);
+  }
+
+  function ping(at: number, freq: number, length: number, level: number, type: OscillatorType = 'sine'): void {
+    const a = ctx!;
+    const osc = a.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, at);
+    const gain = a.createGain();
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(level, at + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    osc.connect(gain).connect(a.destination);
+    osc.start(at);
+    osc.stop(at + length + 0.02);
+  }
+
+  const play = (fn: (now: number) => void) => {
+    const a = ready();
+    if (!a) return;
+    try {
+      fn(a.currentTime);
+    } catch {}
+  };
+
+  return {
+    unlock() {
+      try {
+        if (!ctx) {
+          ctx = new AudioContext();
+          const len = ctx.sampleRate;
+          noise = ctx.createBuffer(1, len, ctx.sampleRate);
+          const data = noise.getChannelData(0);
+          for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        }
+        if (ctx.state === 'suspended') void ctx.resume();
+      } catch {}
+    },
+    deal: () => play((t) => hiss(t, 0.09, 5200, 1800, 0.22)),
+    flip: () => play((t) => hiss(t, 0.06, 2600, 6000, 0.18)),
+    chip() {
+      const now = performance.now();
+      if (now - lastChip < 60) return;
+      lastChip = now;
+      play((t) => {
+        ping(t, 3100 + Math.random() * 400, 0.05, 0.09, 'triangle');
+        ping(t + 0.028, 2300 + Math.random() * 300, 0.07, 0.07, 'triangle');
+      });
+    },
+    turn: () =>
+      play((t) => {
+        ping(t, 659.3, 0.35, 0.09);
+        ping(t + 0.13, 987.8, 0.5, 0.08);
+      }),
+    win: () =>
+      play((t) => [523.3, 659.3, 784, 1046.5].forEach((f, i) => ping(t + i * 0.085, f, 0.45, 0.07, 'triangle'))),
+  };
+}

@@ -172,11 +172,11 @@ export function raiseOptions(t: TableView): RaiseOptions | null {
   const clamp = (x: number) => snapRaise(x, { min: l.minRaiseTo, max: l.maxRaiseTo, step });
   const base = h.pot + l.toCall;
   const presets: RaisePreset[] = [];
-  for (const [label, raw] of [['½ банка', h.currentBet + base / 2], ['банк', h.currentBet + base]] as const) {
+  for (const [label, raw] of [['½ банка', h.currentBet + base / 2], ['Банк', h.currentBet + base]] as const) {
     const to = clamp(raw);
     if (to < l.maxRaiseTo && !presets.some((p) => p.to === to)) presets.push({ label, to });
   }
-  presets.push({ label: 'ва-банк', to: l.maxRaiseTo });
+  presets.push({ label: 'Олл-ин', to: l.maxRaiseTo });
   return {
     min: l.minRaiseTo,
     max: l.maxRaiseTo,
@@ -201,7 +201,7 @@ export type Move =
 export function passiveMove(l: Legal, stack: number): Move {
   if (l.canCheck) return { action: 'check', label: 'Чек' };
   const allIn = l.toCall >= stack;
-  return { action: 'call', label: allIn ? 'Колл ва-банк' : 'Колл', amount: l.toCall, allIn };
+  return { action: 'call', label: allIn ? 'Колл олл-ин' : 'Колл', amount: l.toCall, allIn };
 }
 
 /** The frame for a raise to `to`: an all-in when it is everything the player has. */
