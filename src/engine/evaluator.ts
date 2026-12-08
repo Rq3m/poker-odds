@@ -125,9 +125,85 @@ export function evaluate(cards: readonly Card[]): number {
   return rankPacked(lo, hi);
 }
 
-export const categoryOf = (value: number): number => value >> 20;
+export const categoryOf = (value: number): number => (value >> 20) & 15;
+
+/** Strength of the made-hand category within the value's own variant, kickers stripped. */
+export const tierOf = (value: number): number => value >> 20;
 
 const CORE_SHIFT = [20, 16, 12, 16, 16, 0, 12, 16, 16];
 
 /** The part of a hand value that defines the made hand, kickers stripped. */
-export const coreOf = (value: number): number => value >> CORE_SHIFT[value >> 20]!;
+export const coreOf = (value: number): number => value >> CORE_SHIFT[(value >> 20) & 15]!;
+
+/**
+ * Short-deck strength of each category (Triton rules): trips beat a straight, a flush beats a full house.
+ * A short-deck value is the Hold'em-shaped value with this order on top, from bit 24.
+ */
+const SHORT_ORDER = [0, 1, 2, 4, 3, 6, 5, 7, 8];
+const short = (category: number): number => (SHORT_ORDER[category]! << 24) | (category << 20);
+
+const SD_STRAIGHT_FLUSH = short(STRAIGHT_FLUSH);
+const SD_QUADS = short(QUADS);
+const SD_FLUSH = short(FLUSH);
+const SD_FULL_HOUSE = short(FULL_HOUSE);
+const SD_TRIPS = short(TRIPS);
+const SD_STRAIGHT = short(STRAIGHT);
+const SD_TWO_PAIR = short(TWO_PAIR);
+const SD_PAIR = short(PAIR);
+
+/** The ace also fills the five slot, so A-6-7-8-9 reads as a nine-high run. */
+const shortStraightTop = (ranks: number): number => STRAIGHT_TOP[ranks | ((ranks >> 9) & 8)]!;
+
+/** Short-deck counterpart of `rankPacked` for 5–7 cards ranked six to ace. */
+export function rankShortDeck(lo: number, hi: number): number {
+  const c = lo & 0x1fff;
+  const d = lo >>> 16;
+  const h = hi & 0x1fff;
+  const s = hi >>> 16;
+
+  const flush = POP[c]! >= 5 ? c : POP[d]! >= 5 ? d : POP[h]! >= 5 ? h : POP[s]! >= 5 ? s : 0;
+  if (flush) {
+    const top = shortStraightTop(flush);
+    return top >= 0 ? SD_STRAIGHT_FLUSH | (top << 16) : SD_FLUSH | TOP5[flush]!;
+  }
+
+  const ranks = c | d | h | s;
+  const quads = c & d & h & s;
+  if (quads) return SD_QUADS | (TOP[quads]! << 16) | (TOP[ranks ^ quads]! << 12);
+
+  const twoPlus = (c & (d | h | s)) | (d & (h | s)) | (h & s);
+  const trips = (c & d & (h | s)) | (h & s & (c | d));
+  const pairs = twoPlus ^ trips;
+
+  if (trips) {
+    const t = TOP[trips]!;
+    const filler = (trips ^ (1 << t)) | pairs;
+    if (filler) return SD_FULL_HOUSE | (t << 16) | (TOP[filler]! << 12);
+    return SD_TRIPS | (t << 16) | ((TOP5[ranks ^ (1 << t)]! >> 4) & 0xff00);
+  }
+
+  const straight = shortStraightTop(ranks);
+  if (straight >= 0) return SD_STRAIGHT | (straight << 16);
+
+  if (pairs) {
+    const p1 = TOP[pairs]!;
+    const lower = pairs ^ (1 << p1);
+    if (lower) {
+      const p2 = TOP[lower]!;
+      return SD_TWO_PAIR | (p1 << 16) | (p2 << 12) | (TOP[ranks ^ (1 << p1) ^ (1 << p2)]! << 8);
+    }
+    return SD_PAIR | (p1 << 16) | ((TOP5[ranks ^ (1 << p1)]! >> 4) & 0xfff0);
+  }
+
+  return TOP5[ranks]!;
+}
+
+export function evaluateShortDeck(cards: readonly Card[]): number {
+  let lo = 0;
+  let hi = 0;
+  for (const c of cards) {
+    lo |= CARD_LO[c]!;
+    hi |= CARD_HI[c]!;
+  }
+  return rankShortDeck(lo, hi);
+}

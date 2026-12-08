@@ -1,4 +1,15 @@
-import { analyze, nextCardEquities, parseInput, rangesFor, styleRange, villainHands } from '../src/engine/index.ts';
+import {
+  analyze,
+  fromCodes,
+  nextCardEquities,
+  parseInput,
+  rangesFor,
+  styleRange,
+  variantEquity,
+  villainHands,
+  type Variant,
+  type VariantSpot,
+} from '../src/engine/index.ts';
 
 const spots = [
   ['preflop', 'Тт Кч'],
@@ -149,3 +160,26 @@ for (const style of styles) {
   }
 }
 console.log(`worst with actions ${worstActions.toFixed(1)} ms, grid ${worstActionGrid.toFixed(1)} ms, villain ${worstActionVillain.toFixed(1)} ms`);
+
+const variantSpots: [string, Variant, VariantSpot][] = [
+  ['omaha preflop vs 1 known', 'omaha', { hero: fromCodes('As Ah Ks Kh'), villains: [fromCodes('Jc Tc 9d 8d')] }],
+  ['omaha preflop vs 5 random', 'omaha', { hero: fromCodes('As Ah Ks Kh'), randomOpponents: 5 }],
+  ['omaha flop vs 2 random', 'omaha', { hero: fromCodes('As Ah Ks Kh'), board: fromCodes('Qc 7d 2s'), randomOpponents: 2 }],
+  ['omaha river vs 1 random', 'omaha', { hero: fromCodes('As Ah Ks Kh'), board: fromCodes('Qc 7d 2s 3h 4h'), randomOpponents: 1 }],
+  ['short deck preflop vs 1 known', 'shortdeck', { hero: fromCodes('As Ah'), villains: [fromCodes('Kd Kc')] }],
+  ['short deck preflop vs 5 random', 'shortdeck', { hero: fromCodes('As Kh'), randomOpponents: 5 }],
+];
+console.log('\nvariants, 20 000 deals when sampled');
+console.log('spot                             first ms  median ms  method');
+for (const [name, variant, spot] of variantSpots) {
+  const run = () => {
+    const started = performance.now();
+    const r = variantEquity(variant, spot, { iterations: 20_000 });
+    return { ms: performance.now() - started, exact: r.exact };
+  };
+  const first = run();
+  const samples = Array.from({ length: 5 }, () => run().ms).sort((a, b) => a - b);
+  console.log(
+    `${name.padEnd(32)} ${first.ms.toFixed(1).padStart(8)} ${samples[2]!.toFixed(1).padStart(10)}  ${first.exact ? 'exact' : 'monte carlo'}`,
+  );
+}

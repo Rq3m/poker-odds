@@ -10,4 +10,7 @@ export * from './nextcard.ts';
 export * from './villain.ts';
 export * from './actions.ts';
 export * from './trainer.ts';
+export * from './variants.ts';
+export { handName } from './names.ts';
+export { evaluateOmaha } from './omaha.ts';
 export { Sfc32, createRng, type Rng } from './random.ts';
