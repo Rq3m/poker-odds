@@ -1,0 +1,14 @@
+name = "poker-server"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[[durable_objects.bindings]]
+name = "TABLES"
+class_name = "TableRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TableRoom"]
+
+[vars]
+OWNER_TG_ID = ""
