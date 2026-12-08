@@ -45,7 +45,7 @@ Multiplayer Texas Hold'em inside the same Mini App. Virtual chips only: no money
 Slices:
 
 9. Game server: Worker + Durable Object, table state machine, dealing, betting, side pots, showdown, chips issued by the creator, initData auth. Runs locally with `wrangler dev`; heavy tests incl. all-ins and side pots.
-10. Table UI in the Mini App: lobby, create table, invite link, seats, «Фолд · Чек/Колл · Рейз», timer, helper, chip issuing for the creator.
+10. Done: table UI in the Mini App: lobby, create table, invite link, seats, «Фолд · Чек/Колл · Рейз», timer, helper, chip issuing for the creator.
 11. Launch: Sergey creates a free Cloudflare account and enters the token himself; deploy; test with friends.
 12. Tournament: equal stacks, rising blinds, play to the last player, final standings.
 

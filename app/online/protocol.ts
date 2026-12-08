@@ -1,0 +1,160 @@
+/** Wire types of the game server, as in server/PROTOCOL.md. Cards are codes like `Ah`, `Tc`. */
+
+export type Street = 'preflop' | 'flop' | 'turn' | 'river';
+export type ActionKind = 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin';
+
+export interface SeatView {
+  userId: string;
+  name: string;
+  chips: number;
+  online: boolean;
+  sittingOut: boolean;
+  inHand: boolean;
+  folded: boolean;
+  allIn: boolean;
+  bet: number;
+}
+
+export interface MemberView {
+  userId: string;
+  name: string;
+  chips: number;
+  seat: number | null;
+  online: boolean;
+}
+
+export interface LoggedAction {
+  seat: number;
+  street: Street;
+  action: ActionKind | 'sb' | 'bb';
+  to: number;
+  auto?: true;
+}
+
+export interface HandView {
+  id: number;
+  street: Street;
+  button: number;
+  sbSeat: number;
+  bbSeat: number;
+  board: string[];
+  pot: number;
+  currentBet: number;
+  toActSeat: number | null;
+  deadline: number | null;
+  actions: LoggedAction[];
+}
+
+export interface PotView {
+  amount: number;
+  eligible: string[];
+  winners: string[];
+}
+
+export interface LastHandView {
+  id: number;
+  board: string[];
+  byFold: boolean;
+  pots: PotView[];
+  delta: Record<string, number>;
+  shown: Record<string, { cards: string[]; category: number }>;
+}
+
+export interface Legal {
+  canCheck: boolean;
+  toCall: number;
+  canRaise: boolean;
+  minRaiseTo: number;
+  maxRaiseTo: number;
+}
+
+export interface YouView {
+  userId: string;
+  isCreator: boolean;
+  seat: number | null;
+  chips: number;
+  hole: string[] | null;
+  legal: Legal | null;
+}
+
+export interface Issued {
+  to: string;
+  amount: number;
+  at: number;
+}
+
+export interface TableView {
+  id: string;
+  creatorId: string;
+  smallBlind: number;
+  bigBlind: number;
+  helper: boolean;
+  running: boolean;
+  seats: (SeatView | null)[];
+  members: MemberView[];
+  hand: HandView | null;
+  lastHand: LastHandView | null;
+  nextHandAt: number | null;
+  issued: Issued[];
+  you: YouView;
+}
+
+export interface TableInfo {
+  id: string;
+  smallBlind: number;
+  bigBlind: number;
+  seated: number;
+  maxSeats: number;
+}
+
+export type ServerFrame =
+  | { t: 'welcome'; userId: string; name: string }
+  | { t: 'state'; table: TableView }
+  | { t: 'error'; code: string }
+  | { t: 'pong' };
+
+export type ClientFrame =
+  | { t: 'hello'; initData: string }
+  | { t: 'ping' }
+  | { t: 'sit'; seat: number }
+  | { t: 'leave' }
+  | { t: 'sitOut' }
+  | { t: 'sitIn' }
+  | { t: 'act'; action: ActionKind; amount?: number }
+  | { t: 'start' }
+  | { t: 'pause' }
+  | { t: 'issue'; userId: string; amount: number }
+  | { t: 'blinds'; small: number; big: number }
+  | { t: 'helper'; on: boolean };
+
+export const MAX_SEATS = 9;
+export const TURN_MS = 30_000;
+export const UNAUTHORIZED_CLOSE = 4001;
+
+const ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
+const ID_RE = new RegExp(`^[${ID_ALPHABET}]{10}$`);
+export const isTableId = (s: string): boolean => ID_RE.test(s);
+
+export function parseFrame(raw: unknown): ServerFrame | null {
+  if (typeof raw !== 'string') return null;
+  let msg: unknown;
+  try {
+    msg = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!msg || typeof msg !== 'object') return null;
+  const m = msg as Record<string, unknown>;
+  switch (m.t) {
+    case 'welcome':
+      return typeof m.userId === 'string' ? { t: 'welcome', userId: m.userId, name: String(m.name ?? '') } : null;
+    case 'state':
+      return m.table && typeof m.table === 'object' ? { t: 'state', table: m.table as TableView } : null;
+    case 'error':
+      return typeof m.code === 'string' ? { t: 'error', code: m.code } : null;
+    case 'pong':
+      return { t: 'pong' };
+    default:
+      return null;
+  }
+}
