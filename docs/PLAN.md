@@ -39,13 +39,13 @@ Multiplayer Texas Hold'em inside the same Mini App. Virtual chips only: no money
 - Chips: only the table creator can issue chips to players. No free rebuys.
 - Blinds set by the creator. Turn timer 30 s, auto-fold (auto-check when checking is free).
 - Equity helper at the table: on or off for everyone, chosen by the creator.
-- Owner win chance: before each hand Sergey's Telegram account (and only it, by user id from server config) may set his chance to win the hand, or leave it off for a fair deal; the server picks the deck accordingly. Sergey has told his friends. Every player sees «На этом столе Сергей может задавать свой шанс» when joining such a table; the value itself is never sent to other clients. The banner is shown in each player's Telegram language (`language_code` from initData): Chinese for zh, Russian for ru, English otherwise.
+- Owner win chance: on hold until Sergey decides after testing; not built. If it comes back, it comes together with a notice visible to every player at the table.
 - Hosting: Cloudflare Workers + one Durable Object per table, WebSocket, free tier. Bot token as a Cloudflare secret entered by Sergey himself.
 
 Slices:
 
-9. Game server: Worker + Durable Object, table state machine, dealing, betting, side pots, showdown, owner win chance, chips issued by the creator, initData auth. Runs locally with `wrangler dev`; heavy tests incl. all-ins and side pots.
-10. Table UI in the Mini App: lobby, create table, invite link, seats, «Фолд · Чек/Колл · Рейз», timer, helper, chip issuing for the creator, owner chance control for Sergey, banner for everyone.
+9. Game server: Worker + Durable Object, table state machine, dealing, betting, side pots, showdown, chips issued by the creator, initData auth. Runs locally with `wrangler dev`; heavy tests incl. all-ins and side pots.
+10. Table UI in the Mini App: lobby, create table, invite link, seats, «Фолд · Чек/Колл · Рейз», timer, helper, chip issuing for the creator.
 11. Launch: Sergey creates a free Cloudflare account and enters the token himself; deploy; test with friends.
 12. Tournament: equal stacks, rising blinds, play to the last player, final standings.
 
