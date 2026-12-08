@@ -1,5 +1,4 @@
 const base = process.env.SERVER_URL ?? 'http://localhost:8787';
-const ownerId = process.env.OWNER_TG_ID ?? '1';
 
 type Msg = { t: string; [k: string]: any };
 
@@ -58,34 +57,35 @@ function check(ok: unknown, what: string): void {
 
 const created = await fetch(`${base}/tables`, {
   method: 'POST',
-  headers: { Authorization: `tma dev:${ownerId}:Owner`, 'Content-Type': 'application/json' },
+  headers: { Authorization: 'tma dev:1:Host', 'Content-Type': 'application/json' },
   body: JSON.stringify({ smallBlind: 5, bigBlind: 10 }),
 });
 check(created.status === 201, 'create table');
 const { id } = (await created.json()) as { id: string };
-const info = (await (await fetch(`${base}/tables/${id}`)).json()) as { ownerChanceEnabled: boolean };
-check(info.ownerChanceEnabled === true, 'public info has the owner-chance banner flag');
+const info = (await (await fetch(`${base}/tables/${id}`)).json()) as { bigBlind: number; maxSeats: number };
+check(info.bigBlind === 10 && info.maxSeats === 9, 'public table info');
 
 const unauth = new Player('x', id);
 await unauth.opened;
 unauth.send({ t: 'hello', initData: 'query_id=1&hash=00' });
 check((await unauth.until((m) => m.t === 'error')).code === 'unauthorized', 'bad initData is rejected');
 
-const owner = new Player(ownerId, id);
+const host = new Player('1', id);
 const a = new Player('2', id);
 const b = new Player('3', id);
-for (const p of [owner, a, b]) await p.open();
+for (const p of [host, a, b]) await p.open();
 
-for (const [seat, p] of [owner, a, b].entries()) {
+for (const [seat, p] of [host, a, b].entries()) {
   p.send({ t: 'sit', seat });
-  owner.send({ t: 'issue', userId: p.id, amount: 1000 });
+  host.send({ t: 'issue', userId: p.id, amount: 1000 });
 }
-owner.send({ t: 'chance', value: 100 });
-await owner.until((m) => m.t === 'state' && m.table.ownerChance === 100);
-owner.send({ t: 'start' });
-await a.until((m) => m.t === 'state' && m.table.hand);
+a.send({ t: 'issue', userId: a.id, amount: 1000 });
+check((await a.until((m) => m.t === 'error')).code === 'forbidden', 'only the creator issues chips');
+host.send({ t: 'start' });
 
-const players = [owner, a, b];
+const players = [host, a, b];
+const holes = new Map<Player, string[]>();
+for (const p of players) holes.set(p, (await p.until((m) => m.t === 'state' && m.table.you.hole)).table.you.hole);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 for (let i = 0; i < 200 && !players.every((p) => p.state.lastHand); i++) {
   const p = players.find((q) => q.state.you.legal);
@@ -100,15 +100,17 @@ for (let i = 0; i < 200 && !players.every((p) => p.state.lastHand); i++) {
 }
 const last = a.state.lastHand;
 check(last && !last.byFold, 'hand played to showdown');
-check(last.pots[0].winners.join() === ownerId, 'owner with chance 100 wins outright');
-for (const p of [a, b]) {
-  check(p.inbox.every((m) => !JSON.stringify(m).includes('ownerChance"')), `player ${p.id} never received the chance value`);
+check(Object.values(last.delta as Record<string, number>).reduce((x, y) => x + y, 0) === 0, 'chips conserved');
+for (const p of players) {
+  const before = p.inbox.filter((m) => m.t === 'state' && !m.table.lastHand).map((m) => JSON.stringify(m)).join();
+  const others = players.filter((q) => q !== p).flatMap((q) => holes.get(q)!);
+  check(others.every((c) => !before.includes(`"${c}"`)), `player ${p.id} saw no other hole cards before the showdown`);
 }
 const ping = new Promise((r) => a.ws.addEventListener('message', (e) => String(e.data) === '{"t":"pong"}' && r(0)));
 a.ws.send('{"t":"ping"}');
 await ping;
 check(true, 'ping/pong');
-for (const p of [owner, a, b, unauth]) p.ws.close();
+for (const p of [host, a, b, unauth]) p.ws.close();
 console.log(`table ${id}: all good`);
 
 export {};

@@ -52,7 +52,6 @@ export interface LastHandView {
 export interface YouView {
   userId: string;
   isCreator: boolean;
-  isOwner: boolean;
   seat: number | null;
   chips: number;
   hole: string[] | null;
@@ -66,8 +65,6 @@ export interface TableView {
   bigBlind: number;
   helper: boolean;
   running: boolean;
-  ownerChanceEnabled: boolean;
-  ownerChance?: number | null;
   seats: (SeatView | null)[];
   members: MemberView[];
   hand: HandView | null;
@@ -77,27 +74,20 @@ export interface TableView {
   you: YouView;
 }
 
-export interface ViewContext {
-  ownerId: string | null;
-  online: ReadonlySet<string>;
-}
-
-export function viewFor(s: TableState, userId: string, ctx: ViewContext): TableView {
+export function viewFor(s: TableState, userId: string, online: ReadonlySet<string>): TableView {
   const h = s.hand;
   const handPlayer = (id: string) => h?.players.find((p) => p.userId === id);
   const chipsOf = (id: string): number => handPlayer(id)?.stack ?? s.members[id]?.chips ?? 0;
-  const isOwner = ctx.ownerId !== null && userId === ctx.ownerId;
   const me = s.members[userId];
   const myIdx = h ? h.players.findIndex((p) => p.userId === userId) : -1;
 
-  const view: TableView = {
+  return {
     id: s.id,
     creatorId: s.creatorId,
     smallBlind: s.smallBlind,
     bigBlind: s.bigBlind,
     helper: s.helper,
     running: s.running,
-    ownerChanceEnabled: ctx.ownerId !== null,
     seats: s.seats.map((id) => {
       if (!id) return null;
       const m = s.members[id]!;
@@ -106,7 +96,7 @@ export function viewFor(s: TableState, userId: string, ctx: ViewContext): TableV
         userId: id,
         name: m.name,
         chips: chipsOf(id),
-        online: ctx.online.has(id),
+        online: online.has(id),
         sittingOut: m.sittingOut,
         inHand: !!p,
         folded: p?.folded ?? false,
@@ -119,7 +109,7 @@ export function viewFor(s: TableState, userId: string, ctx: ViewContext): TableV
       name: m.name,
       chips: chipsOf(m.id),
       seat: m.seat,
-      online: ctx.online.has(m.id),
+      online: online.has(m.id),
     })),
     hand: h && {
       id: h.id,
@@ -152,13 +142,10 @@ export function viewFor(s: TableState, userId: string, ctx: ViewContext): TableV
     you: {
       userId,
       isCreator: userId === s.creatorId,
-      isOwner,
       seat: me?.seat ?? null,
       chips: chipsOf(userId),
       hole: myIdx >= 0 ? codes(h!.players[myIdx]!.hole) : null,
       legal: h && myIdx >= 0 && h.toAct === myIdx ? legal(h, myIdx) : null,
     },
   };
-  if (isOwner) view.ownerChance = s.ownerChance;
-  return view;
 }

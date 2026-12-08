@@ -15,7 +15,7 @@ Local runs only: with `DEV_AUTH=1` in the env, `dev:<id>:<name>` is accepted in 
 | Request | Answer |
 |---|---|
 | `POST /tables`, header `Authorization: tma <initData>`, body `{ "smallBlind": 5, "bigBlind": 10 }` (defaults 1 / 2; whole numbers, 1 ≤ small ≤ big ≤ 1 000 000) | `201 { "id": "k3m9x2pq7a" }`. The caller is the table's creator. The id is the invite link's `startapp` value. |
-| `GET /tables/:id` | `200 { id, smallBlind, bigBlind, seated, maxSeats, ownerChanceEnabled }`, or `404`. No auth: enough for a lobby card and the banner before joining. |
+| `GET /tables/:id` | `200 { id, smallBlind, bigBlind, seated, maxSeats }`, or `404`. No auth: enough for a lobby card before joining. |
 | `GET /tables/:id/ws` with `Upgrade: websocket` | the table's socket, see below. `404` for an unknown table. |
 
 Errors: `{ "error": "unauthorized" | "bad_blinds" | "bad_message" | "not_found" | "method_not_allowed" }`. CORS is open (`*`); auth is in the header, not in cookies.
@@ -40,7 +40,6 @@ After every change the server sends each connected user `{"t":"state","table":{�
 | `{"t":"issue","userId":"…","amount":n}` | creator | Adds chips (1 … 10⁹) to a member. Not to a player dealt into the hand in progress (`in_hand`). The only way chips appear. |
 | `{"t":"blinds","small":n,"big":n}` | creator | From the next hand. |
 | `{"t":"helper","on":true\|false}` | creator | Equity helper flag for everyone. |
-| `{"t":"chance","value":null\|0..100}` | owner (`OWNER_TG_ID`) | `null` = fair deal. Read when the next hand is dealt; stays until changed. |
 
 Error codes: `bad_message`, `unknown_message`, `forbidden`, `not_a_member`, `table_full`, `bad_seat`, `seat_taken`, `already_seated`, `not_seated`, `no_hand`, `no_action_pending`, `not_your_turn`, `bad_action`, `bad_amount`, `amount_too_small`, `amount_too_big`, `cannot_check`, `nothing_to_call`, `cannot_raise`, `in_hand`, `bad_blinds`, `bad_value`.
 
@@ -53,8 +52,6 @@ Error codes: `bad_message`, `unknown_message`, `forbidden`, `not_a_member`, `tab
   "smallBlind": 5, "bigBlind": 10,
   "helper": false,
   "running": true,
-  "ownerChanceEnabled": true,      // OWNER_TG_ID is configured: show «На этом столе Сергей может задавать свой шанс»
-  "ownerChance": 40,               // only in the owner's own state; absent for everyone else
   "seats": [                       // 9 entries, null = empty
     { "userId": "123", "name": "Сергей", "chips": 990, "online": true, "sittingOut": false,
       "inHand": true, "folded": false, "allIn": false, "bet": 10 },
@@ -79,7 +76,7 @@ Error codes: `bad_message`, `unknown_message`, `forbidden`, `not_a_member`, `tab
   "nextHandAt": 1765190006000,
   "issued": [{ "to": "456", "amount": 1000, "at": 1765180000000 }],  // last 30 chip issues, visible to all
   "you": {
-    "userId": "123", "isCreator": true, "isOwner": true, "seat": 0, "chips": 990,
+    "userId": "123", "isCreator": true, "seat": 0, "chips": 990,
     "hole": ["Ks", "Kd"],          // only your own cards; null when not dealt in
     "legal": { "canCheck": false, "toCall": 10, "canRaise": true, "minRaiseTo": 40, "maxRaiseTo": 990 }  // only on your turn
   }
@@ -96,5 +93,4 @@ Error codes: `bad_message`, `unknown_message`, `forbidden`, `not_a_member`, `tab
 - The part of a bet nobody called goes back to the bettor before pots are formed. Main and side pots by contribution; folded chips stay in. Ties split; an odd chip goes to the first winner left of the button.
 - When betting is over (all but one all-in) the rest of the board is dealt at once.
 - Turn timer 30 s: auto-check when free, else auto-fold. Two timeouts in a row sit the player out.
-- Deck: CSPRNG (`crypto.getRandomValues`) Fisher–Yates shuffle. Hole cards and the board are fixed at the deal.
-- Owner chance: when the owner is dealt in and `ownerChance` = p, the server draws a hidden coin with probability p and reshuffles (up to 5 000 times) until the owner's final 7-card hand wins outright against every other dealt-in hand (coin heads) or does not (coin tails); if no shuffle fits, it deals a plain shuffle. `null` or the owner not dealt in: a plain shuffle. The value is stored with the table, sent only to the owner's own connections and never logged.
+- Every deal is fair: CSPRNG (`crypto.getRandomValues`) Fisher–Yates shuffle, nothing else touches the deck. Hole cards and the board are fixed at the deal.

@@ -5,9 +5,9 @@ import { seeded } from './helpers.ts';
 
 const CREATOR = 'c';
 
-function makeTable(o: { players?: string[]; chips?: number; ownerId?: string | null; seed?: number } = {}) {
+function makeTable(o: { players?: string[]; chips?: number; seed?: number } = {}) {
   const state = createTable({ id: 't', creatorId: CREATOR, creatorName: 'Host', smallBlind: 5, bigBlind: 10, now: 0 });
-  const t = new Table(state, { ownerId: o.ownerId ?? null, random: seeded(o.seed ?? 1) });
+  const t = new Table(state, seeded(o.seed ?? 1));
   (o.players ?? []).forEach((id, seat) => {
     t.join(id, id.toUpperCase());
     t.sit(id, seat, 0);
@@ -252,25 +252,12 @@ describe('turn timer', () => {
   });
 });
 
-describe('creator and owner settings', () => {
+describe('creator settings', () => {
   it('equity helper flag is set by the creator only', () => {
     const t = makeTable({ players: ['c', 'a'] });
     expect(() => t.setHelper('a', true)).toThrow('forbidden');
     expect(() => t.setHelper(CREATOR, 'yes')).toThrow('bad_value');
     t.setHelper(CREATOR, true);
     expect(t.state.helper).toBe(true);
-  });
-
-  it('owner chance can be set only by the configured owner, 0–100 or off', () => {
-    const t = makeTable({ players: ['c', 'o'], ownerId: 'o' });
-    expect(() => t.setOwnerChance('c', 50)).toThrow('forbidden');
-    for (const bad of [-1, 101, 50.5, '50', true]) expect(() => t.setOwnerChance('o', bad)).toThrow('bad_value');
-    t.setOwnerChance('o', 0);
-    expect(t.state.ownerChance).toBe(0);
-    t.setOwnerChance('o', 100);
-    t.setOwnerChance('o', null);
-    expect(t.state.ownerChance).toBeNull();
-    const fair = makeTable({ players: ['c', 'o'] });
-    expect(() => fair.setOwnerChance('o', 50)).toThrow('forbidden');
   });
 });

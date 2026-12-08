@@ -23,10 +23,9 @@ class Harness {
   readonly clients = new Map<string, Client>();
   now = 0;
 
-  constructor(ownerId: string | null, seed = 5) {
+  constructor(seed = 5) {
     this.room = new Room(
       createTable({ id: 'tbl', creatorId: 'c', creatorName: 'Host', smallBlind: 5, bigBlind: 10, now: 0 }),
-      ownerId,
       seeded(seed),
     );
   }
@@ -64,56 +63,6 @@ function seatAll(h: Harness, ids: string[], chips = 1000): void {
   });
 }
 
-const hasKey = (value: unknown, key: string): boolean =>
-  typeof value === 'object' && value !== null &&
-  (Object.hasOwn(value, key) || Object.values(value).some((v) => hasKey(v, key)));
-
-describe('owner chance privacy', () => {
-  it('every client sees the banner flag; only the owner receives the value', () => {
-    const h = new Harness('o');
-    const clients = ['c', 'o', 'a', 'b'].map((id) => h.connect(id));
-    seatAll(h, ['c', 'o', 'a', 'b']);
-    expect(h.send('o', { t: 'chance', value: 73 })).toBeNull();
-    expect(h.send('c', { t: 'start' })).toBeNull();
-    for (let i = 0; i < 3; i++) h.send(h.room.state.hand ? idToAct(h) : 'c', { t: 'act', action: 'fold' });
-
-    for (const c of clients) {
-      expect(c.inbox.length).toBeGreaterThan(5);
-      for (const raw of c.inbox) {
-        const msg = JSON.parse(raw);
-        expect(msg.table.ownerChanceEnabled).toBe(true);
-        if (c.userId === 'o') continue;
-        expect(hasKey(msg, 'ownerChance')).toBe(false);
-        expect(raw).not.toMatch(/ownerChance"/);
-        expect(raw).not.toContain('73');
-      }
-    }
-    expect(clients[1]!.last.ownerChance).toBe(73);
-    expect(clients[1]!.last.you.isOwner).toBe(true);
-    expect(clients[2]!.last.you.isOwner).toBe(false);
-  });
-
-  it('nobody else can set or clear it', () => {
-    const h = new Harness('o');
-    h.connect('c');
-    h.connect('o');
-    expect(h.send('c', { t: 'chance', value: 0 })).toBe('forbidden');
-    expect(h.send('o', { t: 'chance', value: 101 })).toBe('bad_value');
-    expect(h.send('o', { t: 'chance', value: null })).toBeNull();
-  });
-
-  it('a table without a configured owner shows no banner and no value', () => {
-    const h = new Harness(null);
-    const c = h.connect('c');
-    const o = h.connect('o');
-    expect(h.send('o', { t: 'chance', value: 50 })).toBe('forbidden');
-    for (const client of [c, o]) {
-      expect(client.last.ownerChanceEnabled).toBe(false);
-      expect(hasKey(client.last, 'ownerChance')).toBe(false);
-    }
-  });
-});
-
 function idToAct(h: Harness): string {
   const hand = h.room.state.hand!;
   return hand.players[hand.toAct!]!.userId;
@@ -121,7 +70,7 @@ function idToAct(h: Harness): string {
 
 describe('hole cards', () => {
   it('each client gets only its own cards until the showdown', () => {
-    const h = new Harness(null);
+    const h = new Harness();
     const clients = ['c', 'a', 'b'].map((id) => h.connect(id));
     seatAll(h, ['c', 'a', 'b']);
     h.send('c', { t: 'start' });
@@ -147,7 +96,7 @@ describe('hole cards', () => {
   });
 
   it('folded hands are never shown, a hand won by folds shows nothing', () => {
-    const h = new Harness(null);
+    const h = new Harness();
     const clients = ['c', 'a', 'b'].map((id) => h.connect(id));
     seatAll(h, ['c', 'a', 'b']);
     h.send('c', { t: 'start' });
@@ -157,7 +106,7 @@ describe('hole cards', () => {
   });
 
   it('the acting player is told what is legal; others are not', () => {
-    const h = new Harness(null);
+    const h = new Harness();
     const clients = ['c', 'a', 'b'].map((id) => h.connect(id));
     seatAll(h, ['c', 'a', 'b']);
     h.send('c', { t: 'start' });
@@ -172,7 +121,7 @@ describe('hole cards', () => {
 
 describe('connections', () => {
   it('disconnect keeps the seat, the timer acts for the player, reconnect restores the cards', () => {
-    const h = new Harness(null);
+    const h = new Harness();
     h.connect('c');
     const a = h.connect('a');
     const b = h.connect('b');
@@ -195,7 +144,7 @@ describe('connections', () => {
   });
 
   it('two connections of the same user both get that user’s view', () => {
-    const h = new Harness(null);
+    const h = new Harness();
     h.connect('c');
     h.connect('a');
     seatAll(h, ['c', 'a']);
@@ -209,7 +158,7 @@ describe('connections', () => {
 
 describe('messages', () => {
   it('rejects malformed and unknown messages with an error code', () => {
-    const h = new Harness(null);
+    const h = new Harness();
     h.connect('c');
     expect(h.room.command('c', 'not json', 0)).toBe('bad_message');
     expect(h.room.command('c', '[]', 0)).toBe('bad_message');
@@ -222,7 +171,7 @@ describe('messages', () => {
   });
 
   it('the creator flags the equity helper for everyone', () => {
-    const h = new Harness(null);
+    const h = new Harness();
     const c = h.connect('c');
     const a = h.connect('a');
     expect(h.send('a', { t: 'helper', on: true })).toBe('forbidden');
@@ -232,7 +181,7 @@ describe('messages', () => {
   });
 
   it('issued chips are visible to everyone', () => {
-    const h = new Harness(null);
+    const h = new Harness();
     h.connect('c');
     const a = h.connect('a');
     h.send('c', { t: 'issue', userId: 'a', amount: 250 });

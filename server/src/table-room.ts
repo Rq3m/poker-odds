@@ -8,7 +8,6 @@ import { createTable, MAX_SEATS, type TableState } from './table.ts';
 export interface Env {
   TABLES: DurableObjectNamespace<TableRoom>;
   BOT_TOKEN?: string;
-  OWNER_TG_ID?: string;
   DEV_AUTH?: string;
 }
 
@@ -18,14 +17,11 @@ export interface TableInfo {
   bigBlind: number;
   seated: number;
   maxSeats: number;
-  ownerChanceEnabled: boolean;
 }
 
 interface Attachment {
   userId?: string;
 }
-
-export const ownerIdOf = (env: Env): string | null => env.OWNER_TG_ID?.trim() || null;
 
 const KEY = 'table';
 
@@ -42,7 +38,7 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   private open(state: TableState): Room {
-    return new Room(state, ownerIdOf(this.env), new CryptoRandom());
+    return new Room(state, new CryptoRandom());
   }
 
   async create(init: { id: string; creatorId: string; creatorName: string; smallBlind: number; bigBlind: number }) {
@@ -60,7 +56,6 @@ export class TableRoom extends DurableObject<Env> {
       bigBlind: s.bigBlind,
       seated: s.seats.filter(Boolean).length,
       maxSeats: MAX_SEATS,
-      ownerChanceEnabled: ownerIdOf(this.env) !== null,
     };
   }
 

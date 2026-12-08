@@ -45,11 +45,11 @@ Online Hold'em with friends (virtual chips) lives in `server/`: a Cloudflare Wor
 ```bash
 cd server
 npm install
-cp .dev.vars.example .dev.vars   # DEV_AUTH=1 for fake users, OWNER_TG_ID, BOT_TOKEN (never committed)
+cp .dev.vars.example .dev.vars   # DEV_AUTH=1 for fake users, BOT_TOKEN (never committed)
 npm test
 npm run typecheck
 npm run dev      # wrangler dev on http://localhost:8787, no Cloudflare account needed
-npm run smoke    # against the running dev server: needs DEV_AUTH=1 and OWNER_TG_ID=1 in .dev.vars
+npm run smoke    # against the running dev server: needs DEV_AUTH=1 in .dev.vars
 ```
 
 The game logic (`hand.ts`, `table.ts`, `deal.ts`, `view.ts`, `room.ts`) is plain TypeScript and is tested without wrangler; `table-room.ts` only connects it to sockets, storage and alarms.

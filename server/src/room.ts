@@ -34,8 +34,8 @@ export const errorMessage = (code: string): string => JSON.stringify({ t: 'error
 export class Room {
   readonly table: Table;
 
-  constructor(state: TableState, ownerId: string | null, random: Random) {
-    this.table = new Table(state, { ownerId, random });
+  constructor(state: TableState, random: Random) {
+    this.table = new Table(state, random);
   }
 
   get state(): TableState {
@@ -78,8 +78,6 @@ export class Room {
         return t.start(userId, now);
       case 'pause':
         return t.pause(userId);
-      case 'chance':
-        return t.setOwnerChance(userId, m.value);
       default:
         throw new GameError('unknown_message');
     }
@@ -90,7 +88,7 @@ export class Room {
   }
 
   stateMessage(userId: string, online: ReadonlySet<string>): string {
-    return JSON.stringify({ t: 'state', table: viewFor(this.state, userId, { ownerId: this.table.ownerId, online }) });
+    return JSON.stringify({ t: 'state', table: viewFor(this.state, userId, online) });
   }
 
   broadcast(peers: readonly Peer[]): void {

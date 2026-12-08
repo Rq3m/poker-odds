@@ -1,4 +1,4 @@
-import { dealDeck } from './deal.ts';
+import { shuffle } from './deal.ts';
 import { GameError } from './errors.ts';
 import { act, foldOut, startHand, timeout, type ActionKind, type HandResult, type HandState } from './hand.ts';
 import type { Random } from './random.ts';
@@ -50,12 +50,6 @@ export interface TableState {
   nextHandAt: number | null;
   lastHand: LastHand | null;
   issued: Issued[];
-  ownerChance: number | null;
-}
-
-export interface TableConfig {
-  ownerId: string | null;
-  random: Random;
 }
 
 export interface CreateOptions {
@@ -93,7 +87,6 @@ export function createTable(o: CreateOptions): TableState {
     nextHandAt: null,
     lastHand: null,
     issued: [],
-    ownerChance: null,
   };
 }
 
@@ -110,12 +103,8 @@ const newMember = (id: string, name: string): Member => ({
 export class Table {
   constructor(
     readonly state: TableState,
-    private readonly config: TableConfig,
+    private readonly random: Random,
   ) {}
-
-  get ownerId(): string | null {
-    return this.config.ownerId;
-  }
 
   private member(userId: string): Member {
     const m = this.state.members[userId];
@@ -229,14 +218,6 @@ export class Table {
     this.state.running = false;
   }
 
-  setOwnerChance(by: string, value: unknown): void {
-    if (this.config.ownerId === null || by !== this.config.ownerId) throw new GameError('forbidden');
-    if (value !== null && (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 100)) {
-      throw new GameError('bad_value');
-    }
-    this.state.ownerChance = value as number | null;
-  }
-
   tick(now: number): void {
     const h = this.state.hand;
     if (h && h.deadline !== null && now >= h.deadline) {
@@ -277,13 +258,7 @@ export class Table {
     }
     const after = seated.find((p) => p.seat > s.button) ?? seated[0]!;
     s.button = after.seat;
-    const ownerIdx = this.config.ownerId === null ? -1 : seated.findIndex((p) => p.userId === this.config.ownerId);
-    const deck = dealDeck(
-      this.config.random,
-      seated.length,
-      ownerIdx < 0 ? null : ownerIdx,
-      ownerIdx < 0 ? null : s.ownerChance,
-    );
+    const deck = shuffle(this.random);
     s.handNo++;
     s.nextHandAt = null;
     s.hand = startHand(s.handNo, seated, s.button, s.smallBlind, s.bigBlind, deck, now);
