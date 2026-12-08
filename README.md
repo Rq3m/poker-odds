@@ -38,6 +38,22 @@ Write them after the street's cards (`флоп Дп Вб 2т бет`), with the 
 On every street with a bet or a raise the aggressor keeps the strongest share of his current range and each caller drops the weakest share, on the board as it was then; checks change nothing. The shares by style are the `NARROWING` table.
 Strength = the share of his range a combo beats now (ties half) + (1 − that) × min(1, 2 × P(hit a strong draw by the river)); strong draws are a flush draw (9 outs), an open-ender (8), flush + gutshot (12), flush + open-ender (15). The same villain is the aggressor on every street. If hero's and dead cards leave the narrowed ranges no hands, the latest action is dropped and the result says so.
 
+## Game server
+
+Online Hold'em with friends (virtual chips) lives in `server/`: a Cloudflare Worker with one Durable Object per table, WebSocket protocol in [`server/PROTOCOL.md`](server/PROTOCOL.md). It imports the evaluator from `src/engine`.
+
+```bash
+cd server
+npm install
+cp .dev.vars.example .dev.vars   # DEV_AUTH=1 for fake users, BOT_TOKEN (never committed)
+npm test
+npm run typecheck
+npm run dev      # wrangler dev on http://localhost:8787, no Cloudflare account needed
+npm run smoke    # against the running dev server: needs DEV_AUTH=1 in .dev.vars
+```
+
+The game logic (`hand.ts`, `table.ts`, `deal.ts`, `view.ts`, `room.ts`) is plain TypeScript and is tested without wrangler; `table-room.ts` only connects it to sockets, storage and alarms.
+
 ## Evening and trainer
 
 The clock button opens «Вечер · История · Тренажёр».
