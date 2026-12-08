@@ -109,7 +109,7 @@ export class TableRoom extends DurableObject<Env> {
         return;
       }
       try {
-        room.table.join(user.id, user.name);
+        room.table.join(user.id, user.name, user.photo);
       } catch (e) {
         if (!(e instanceof GameError)) throw e;
         ws.send(errorMessage(e.code));

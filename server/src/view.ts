@@ -10,6 +10,7 @@ const codes = (cards: readonly Card[]): string[] => cards.map(cardCode);
 export interface SeatView {
   userId: string;
   name: string;
+  photo: string | null;
   chips: number;
   online: boolean;
   sittingOut: boolean;
@@ -129,6 +130,7 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
       return {
         userId: id,
         name: m.name,
+        photo: m.photo ?? null,
         chips: chipsOf(id),
         online: online.has(id),
         sittingOut: m.sittingOut,
