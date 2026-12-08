@@ -2,6 +2,7 @@ import { GameError } from './errors.ts';
 import type { ActionKind } from './hand.ts';
 import type { Random } from './random.ts';
 import { Table, type TableState } from './table.ts';
+import { Talk } from './talk.ts';
 import { viewFor } from './view.ts';
 
 export const MAX_MESSAGE = 4096;
@@ -13,7 +14,7 @@ export interface Peer {
 
 const ACTIONS: readonly string[] = ['fold', 'check', 'call', 'bet', 'raise', 'allin'];
 
-type Message = Record<string, unknown> & { t: string };
+export type Message = Record<string, unknown> & { t: string };
 
 export function parseMessage(raw: unknown): Message {
   if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) throw new GameError('bad_message');
@@ -31,11 +32,21 @@ export function parseMessage(raw: unknown): Message {
 
 export const errorMessage = (code: string): string => JSON.stringify({ t: 'error', code });
 
+interface Outgoing {
+  text: string;
+  to?: string;
+}
+
 export class Room {
   readonly table: Table;
+  readonly kicked: string[] = [];
+  private readonly talk: Talk;
+  private outbox: Outgoing[] = [];
+  private changed = false;
 
   constructor(state: TableState, random: Random) {
     this.table = new Table(state, random);
+    this.talk = new Talk(state);
   }
 
   get state(): TableState {
@@ -43,8 +54,19 @@ export class Room {
   }
 
   command(userId: string, raw: unknown, now: number): string | null {
+    let msg: Message;
     try {
-      this.run(userId, parseMessage(raw), now);
+      msg = parseMessage(raw);
+    } catch (e) {
+      if (e instanceof GameError) return e.code;
+      throw e;
+    }
+    return this.exec(userId, msg, now);
+  }
+
+  exec(userId: string, m: Message, now: number): string | null {
+    try {
+      this.run(userId, m, now);
       return null;
     } catch (e) {
       if (e instanceof GameError) return e.code;
@@ -53,6 +75,22 @@ export class Room {
   }
 
   private run(userId: string, m: Message, now: number): void {
+    const talk = this.talk;
+    switch (m.t) {
+      case 'chat':
+        return this.emit(talk.chat(userId, m.text, now));
+      case 'phrase':
+        return this.emit(talk.phrase(userId, m.id, now));
+      case 'react':
+        return this.emit(talk.react(userId, m.emoji, now));
+      case 'throw':
+        return this.emit(talk.toss(userId, m.item, m.to, now));
+    }
+    this.play(userId, m, now);
+    this.changed = true;
+  }
+
+  private play(userId: string, m: Message, now: number): void {
     const t = this.table;
     switch (m.t) {
       case 'sit':
@@ -67,13 +105,33 @@ export class Room {
         if (typeof m.action !== 'string' || !ACTIONS.includes(m.action)) throw new GameError('bad_action');
         if (m.amount !== undefined && typeof m.amount !== 'number') throw new GameError('bad_amount');
         return t.act(userId, m.action as ActionKind, m.amount as number | undefined, now);
+      case 'runTwice':
+        return t.vote(userId, m.agree, now);
+      case 'show':
+        return t.show(userId, m.cards);
+      case 'rabbit':
+        return t.rabbit(userId);
+      case 'straddle':
+        return t.setStraddle(userId, m.on);
       case 'issue':
         if (typeof m.userId !== 'string') throw new GameError('bad_message');
         return t.issue(userId, m.userId, m.amount, now);
+      case 'take':
+        if (typeof m.userId !== 'string') throw new GameError('bad_message');
+        return t.take(userId, m.userId, m.amount, now);
+      case 'kick':
+        if (typeof m.userId !== 'string') throw new GameError('bad_message');
+        t.kick(userId, m.userId, now);
+        this.kicked.push(m.userId);
+        return this.emit({ t: 'kicked' }, m.userId);
       case 'blinds':
         return t.setBlinds(userId, m.small, m.big);
       case 'helper':
         return t.setHelper(userId, m.on);
+      case 'rules':
+        return t.setRules(userId, { straddle: m.straddle, runItTwice: m.runItTwice });
+      case 'group':
+        return t.setGroup(userId, m.link);
       case 'start':
         return t.start(userId, now);
       case 'pause':
@@ -83,8 +141,21 @@ export class Room {
     }
   }
 
-  tick(now: number): void {
-    this.table.tick(now);
+  private emit(frame: object, to?: string): void {
+    this.outbox.push({ text: JSON.stringify(frame), to });
+  }
+
+  tick(now: number, online?: ReadonlySet<string>): void {
+    this.table.tick(now, online);
+    this.changed = true;
+  }
+
+  touch(): void {
+    this.changed = true;
+  }
+
+  chatLog(): string {
+    return JSON.stringify({ t: 'chat', lines: this.state.chat });
   }
 
   stateMessage(userId: string, online: ReadonlySet<string>): string {
@@ -94,5 +165,14 @@ export class Room {
   broadcast(peers: readonly Peer[]): void {
     const online = new Set(peers.map((p) => p.userId));
     for (const peer of peers) peer.send(this.stateMessage(peer.userId, online));
+  }
+
+  /** Sends the new state if it changed, then the frames queued since the last flush. */
+  flush(peers: readonly Peer[]): void {
+    if (this.changed) this.broadcast(peers);
+    this.changed = false;
+    for (const out of this.outbox.splice(0)) {
+      for (const peer of peers) if (!out.to || out.to === peer.userId) peer.send(out.text);
+    }
   }
 }

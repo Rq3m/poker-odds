@@ -1,72 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TURN_MS } from '../src/hand.ts';
-import { Room, type Peer } from '../src/room.ts';
-import { createTable } from '../src/table.ts';
-import type { TableView } from '../src/view.ts';
-import { seeded } from './helpers.ts';
-
-class Client implements Peer {
-  readonly inbox: string[] = [];
-  constructor(readonly userId: string) {}
-  send(text: string): void {
-    this.inbox.push(text);
-  }
-  get last(): TableView {
-    const msg = JSON.parse(this.inbox.at(-1)!);
-    expect(msg.t).toBe('state');
-    return msg.table;
-  }
-}
-
-class Harness {
-  readonly room: Room;
-  readonly clients = new Map<string, Client>();
-  now = 0;
-
-  constructor(seed = 5) {
-    this.room = new Room(
-      createTable({ id: 'tbl', creatorId: 'c', creatorName: 'Host', smallBlind: 5, bigBlind: 10, now: 0 }),
-      seeded(seed),
-    );
-  }
-
-  connect(id: string): Client {
-    const c = new Client(id);
-    this.clients.set(id, c);
-    this.room.table.join(id, id.toUpperCase());
-    this.room.broadcast([...this.clients.values()]);
-    return c;
-  }
-
-  drop(id: string): void {
-    this.clients.delete(id);
-    this.room.broadcast([...this.clients.values()]);
-  }
-
-  send(id: string, msg: object): string | null {
-    const error = this.room.command(id, JSON.stringify(msg), this.now);
-    if (!error) this.room.broadcast([...this.clients.values()]);
-    return error;
-  }
-
-  tick(now: number): void {
-    this.now = now;
-    this.room.tick(now);
-    this.room.broadcast([...this.clients.values()]);
-  }
-}
-
-function seatAll(h: Harness, ids: string[], chips = 1000): void {
-  ids.forEach((id, seat) => {
-    expect(h.send(id, { t: 'sit', seat })).toBeNull();
-    expect(h.send('c', { t: 'issue', userId: id, amount: chips })).toBeNull();
-  });
-}
-
-function idToAct(h: Harness): string {
-  const hand = h.room.state.hand!;
-  return hand.players[hand.toAct!]!.userId;
-}
+import { Client, Harness, idToAct, seatAll } from './harness.ts';
 
 describe('hole cards', () => {
   it('each client gets only its own cards until the showdown', () => {
@@ -87,11 +21,18 @@ describe('hole cards', () => {
       const l = h.room.state.hand.players[h.room.state.hand.toAct!]!;
       h.send(id, { t: 'act', action: l.bet < h.room.state.hand.currentBet ? 'call' : 'check' });
     }
+    const winners = clients[0]!.last.lastHand!.pots[0]!.winners;
     for (const c of clients) {
       const shown = c.last.lastHand!.shown;
-      expect(Object.keys(shown).sort()).toEqual(['a', 'b', 'c']);
-      for (const [id, cards] of Object.entries(holes)) expect(shown[id]!.cards).toEqual(cards);
+      for (const id of winners) expect(Object.keys(shown)).toContain(id);
+      for (const [id, { cards }] of Object.entries(shown)) expect(cards).toEqual(holes[id]);
       expect(c.last.you.hole).toBeNull();
+    }
+    for (const c of clients) {
+      const mucked = Object.keys(holes).filter((id) => !(id in c.last.lastHand!.shown));
+      for (const raw of c.inbox) for (const id of mucked) for (const card of holes[id]!) {
+        if (id !== c.userId) expect(raw).not.toContain(`"${card}"`);
+      }
     }
   });
 
