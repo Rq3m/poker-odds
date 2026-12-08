@@ -7,6 +7,7 @@ import { findOuts, type OutsResult } from '../src/engine/outs.ts';
 import { MAX_OPPONENTS, type Query } from '../src/engine/parser.ts';
 import { DEFAULT_STYLE, styleLabel, type Style } from '../src/engine/ranges.ts';
 import { FEATURE_LABELS, FLUSH_DRAW, GUTSHOT, OPEN_ENDED, type VillainHands } from '../src/engine/villain.ts';
+import { Latest, emptyHand, nextHand } from './hand.ts';
 import { movesLabel, shortWord, upsert, verdictOf, type Entry, type Tone } from './history.ts';
 import {
   EVENING_GAP,
@@ -91,22 +92,15 @@ tg?.disableVerticalSwipes?.();
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-const state = {
+let state = {
+  ...emptyHand(),
   mode: 'random' as Mode,
-  hero: [null, null] as (Card | null)[],
-  villain: [null, null] as (Card | null)[],
-  board: [null, null, null, null, null] as (Card | null)[],
-  dead: [] as Card[],
   target: { zone: 'hero', index: 0 } as Target,
   opponents: savedOpponents(),
   style: savedStyle(),
-  actions: {} as Actions,
-  /** Street the action control edits; null follows the latest one on the board. */
-  street: null as Street | null,
 };
 
 let picking = false;
-let pickRank: number | null = null;
 let dealt: Target | null = null;
 let handId = newId();
 const store = loadStore(read);
@@ -224,33 +218,20 @@ function renderSound(): void {
 /* ---------- worker ---------- */
 
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-let requestId = 0;
-let busy = false;
-let pending: Job | null = null;
+const jobs = new Latest<Job>();
 let last: Main | null = null;
 
+const post = (p: { id: number; job: Job } | null) => p && worker.postMessage({ id: p.id, ...p.job } satisfies Request);
+
 worker.onmessage = (event: MessageEvent<Main>) => {
-  busy = false;
-  if (event.data.id === requestId) {
+  const { fresh, next } = jobs.settle(event.data.id);
+  if (fresh) {
     last = event.data;
     renderResult();
     remember();
   }
-  if (pending) {
-    const next = pending;
-    pending = null;
-    send(next);
-  }
+  post(next);
 };
-
-function send(job: Job): void {
-  if (busy) {
-    pending = job;
-    return;
-  }
-  busy = true;
-  worker.postMessage({ id: ++requestId, ...job } satisfies Request);
-}
 
 /* ---------- state helpers ---------- */
 
@@ -260,9 +241,9 @@ const cards = (list: (Card | null)[]): Card[] => list.filter((c): c is Card => c
 const used = (): Set<Card> =>
   new Set([...state.hero, ...(versus() ? state.villain : []), ...state.board, ...state.dead].filter((c): c is Card => c !== null));
 
-const amount = (input: HTMLInputElement): number | null => {
-  const value = Number(input.value.replace(',', '.').trim());
-  return input.value.trim() && Number.isFinite(value) && value >= 0 ? value : null;
+const amount = (text: string): number | null => {
+  const value = Number(text.replace(',', '.').trim());
+  return text.trim() && Number.isFinite(value) && value >= 0 ? value : null;
 };
 
 const slotCard = (t: Target): Card | null => (t.zone === 'dead' ? null : state[t.zone][t.index]!);
@@ -290,7 +271,7 @@ function problem(): string | null {
   if (filled === 1 || filled === 2) return `Добавь ещё ${3 - filled} ${filled === 2 ? 'карту' : 'карты'} флопа`;
   if (versus()) return null;
   if (used().size + (5 - filled) + 2 * state.opponents > 52) return 'Слишком много вышедших карт';
-  if (amount(betEl) === 0) return 'Колл должен быть больше нуля';
+  if (amount(state.bet) === 0) return 'Колл должен быть больше нуля';
   return null;
 }
 
@@ -299,8 +280,8 @@ function job(): Job {
   const dead = [...state.dead];
   if (versus()) return { kind: 'versus', spot: { hero: cards(state.hero), villain: cards(state.villain), board, dead } };
   const query: Query = { hero: [state.hero[0]!, state.hero[1]!], board, dead, opponents: state.opponents, style: state.style };
-  const pot = amount(potEl);
-  const bet = amount(betEl);
+  const pot = amount(state.pot);
+  const bet = amount(state.bet);
   if (pot !== null && bet !== null && bet > 0) {
     query.pot = pot;
     query.bet = bet;
@@ -313,13 +294,13 @@ function job(): Job {
 function recalc(): void {
   const issue = problem();
   if (issue) {
-    requestId++;
+    jobs.drop();
     last = null;
     renderResult(issue);
     return;
   }
   resultEl.classList.add('pending');
-  send(job());
+  post(jobs.submit(job()));
 }
 
 function order(): Target[] {
@@ -381,6 +362,8 @@ function renderControls(): void {
     button.classList.toggle('on', on);
     button.setAttribute('aria-pressed', String(on));
   }
+  if (potEl.value !== state.pot) potEl.value = state.pot;
+  if (betEl.value !== state.bet) betEl.value = state.bet;
 }
 
 function renderMoves(): void {
@@ -551,8 +534,8 @@ function remember(): void {
     dead: [...state.dead],
     opponents: state.opponents,
     style: state.style,
-    pot: potEl.value.trim(),
-    bet: betEl.value.trim(),
+    pot: state.pot.trim(),
+    bet: state.bet.trim(),
     ...(versus() ? {} : { actions: liveActions() }),
     equity,
     tone,
@@ -596,10 +579,11 @@ function restore(entry: Entry): void {
   state.dead = [...entry.dead];
   state.opponents = entry.opponents;
   if (entry.style !== 'any') state.style = entry.style;
-  potEl.value = entry.pot;
-  betEl.value = entry.bet;
+  state.pot = entry.pot;
+  state.bet = entry.bet;
   state.actions = { ...entry.actions };
   state.street = null;
+  state.pickRank = null;
   handId = entry.id;
   state.target = nextEmpty();
   shown = { value: shown.value, tone: '', strong: true };
@@ -664,8 +648,8 @@ function markHand(move: Move): void {
   } else {
     const mark: Mark = { move, at: Date.now(), ...seen };
     if (move === 'allin') {
-      const pot = versus() ? null : amount(potEl);
-      if (pot !== null) mark.pot = pot + (amount(betEl) ?? 0);
+      const pot = versus() ? null : amount(state.pot);
+      if (pot !== null) mark.pot = pot + (amount(state.bet) ?? 0);
       mark.hero = cards(state.hero);
       mark.board = cards(state.board);
     }
@@ -735,7 +719,7 @@ const without = <K extends keyof Mark>(m: Mark, key: K): Mark => {
 };
 
 allinPotEl.addEventListener('input', () => {
-  const pot = amount(allinPotEl);
+  const pot = amount(allinPotEl.value);
   updateAllin((m) => (pot === null ? without(m, 'pot') : { ...m, pot }));
 });
 
@@ -902,7 +886,7 @@ function openPicker(target: Target): void {
   }
   state.target = target;
   picking = true;
-  pickRank = null;
+  state.pickRank = null;
   pickerEl.hidden = false;
   render();
   syncBackButton();
@@ -911,7 +895,7 @@ function openPicker(target: Target): void {
 function closePicker(): void {
   if (!picking) return;
   picking = false;
-  pickRank = null;
+  state.pickRank = null;
   pickerEl.hidden = true;
   state.target = nextEmpty();
   render();
@@ -1171,8 +1155,8 @@ function renderPicker(): void {
     const r = 12 - k;
     const free = [0, 1, 2, 3].filter((s) => !taken.has(card(r, s)));
     const hasOut = free.some((s) => outs.has(card(r, s)));
-    const cls = [hasOut ? 'o' : '', pickRank === r ? 'on' : ''].join(' ').trim();
-    return `<button type="button" class="${cls}" data-rank="${r}" ${free.length ? '' : 'disabled'} aria-pressed="${pickRank === r}">${rankLabel(r)}</button>`;
+    const cls = [hasOut ? 'o' : '', state.pickRank === r ? 'on' : ''].join(' ').trim();
+    return `<button type="button" class="${cls}" data-rank="${r}" ${free.length ? '' : 'disabled'} aria-pressed="${state.pickRank === r}">${rankLabel(r)}</button>`;
   });
   const wide =
     t.zone !== 'dead' && own !== null
@@ -1181,7 +1165,7 @@ function renderPicker(): void {
   ranksEl.innerHTML = rankButtons.join('') + wide;
 
   suitsEl.innerHTML = PICKER_SUITS.map((s) => {
-    const c = pickRank === null ? null : card(pickRank, s);
+    const c = state.pickRank === null ? null : card(state.pickRank, s);
     const disabled = c === null || taken.has(c);
     const out = c !== null && !disabled ? outs.get(c) : undefined;
     const cls = [s === 1 || s === 2 ? 'red' : '', out ? 'o' : ''].join(' ').trim();
@@ -1191,7 +1175,7 @@ function renderPicker(): void {
 
 function place(c: Card): void {
   const t = state.target;
-  pickRank = null;
+  state.pickRank = null;
   haptic.tap();
   sound.card();
   if (t.zone === 'dead') {
@@ -1224,21 +1208,21 @@ ranksEl.addEventListener('click', (event) => {
   if (button.dataset.act === 'clear') {
     const t = state.target;
     if (t.zone !== 'dead') state[t.zone][t.index] = null;
-    pickRank = null;
+    state.pickRank = null;
     haptic.tap();
     render();
     recalc();
     return;
   }
-  pickRank = Number(button.dataset.rank);
+  state.pickRank = Number(button.dataset.rank);
   haptic.select();
   renderPicker();
 });
 
 suitsEl.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-suit]');
-  if (!button || button.disabled || pickRank === null) return;
-  place(card(pickRank, Number(button.dataset.suit)));
+  if (!button || button.disabled || state.pickRank === null) return;
+  place(card(state.pickRank, Number(button.dataset.suit)));
 });
 
 deadListEl.addEventListener('click', (event) => {
@@ -1261,6 +1245,11 @@ let swiped = false;
 let swipeStart: { x: number; y: number; id: number } | null = null;
 
 function newHand(): void {
+  if (picking) closePicker();
+  closeInsight();
+  closeAllin();
+  potEl.blur();
+  betEl.blur();
   if (!reduceMotion.matches) {
     const rect = tableEl.getBoundingClientRect();
     const ghost = tableEl.cloneNode(true) as HTMLElement;
@@ -1272,15 +1261,9 @@ function newHand(): void {
     ghost.addEventListener('animationend', () => ghost.remove());
     setTimeout(() => ghost.remove(), 600);
   }
-  state.hero = [null, null];
-  state.villain = [null, null];
-  state.board = [null, null, null, null, null];
-  state.dead = [];
-  state.actions = {};
-  state.street = null;
-  potEl.value = '';
-  betEl.value = '';
+  state = nextHand(state);
   handId = newId();
+  jobs.drop();
   haptic.tap('medium');
   recalc();
   openPicker({ zone: 'hero', index: 0 });
@@ -1373,7 +1356,14 @@ moveEl.addEventListener('click', (event) => {
   recalc();
 });
 
-for (const input of [potEl, betEl]) input.addEventListener('input', recalc);
+potEl.addEventListener('input', () => {
+  state.pot = potEl.value;
+  recalc();
+});
+betEl.addEventListener('input', () => {
+  state.bet = betEl.value;
+  recalc();
+});
 
 $('reset').addEventListener('click', newHand);
 
@@ -1402,6 +1392,7 @@ historyListEl.addEventListener('click', (event) => {
   const entry = button && store.history.find((e) => e.id === button.dataset.id);
   if (!entry) return;
   haptic.tap();
+  jobs.drop();
   restore(entry);
   closeHistory();
   render();

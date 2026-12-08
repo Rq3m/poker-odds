@@ -18,6 +18,7 @@
       <symbol id="i-sound" viewBox="0 0 24 24"><path class="fill" d="M3.5 9.5h3.6L12 5.8v12.4l-4.9-3.7H3.5z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a7.8 7.8 0 0 1 0 11" /></symbol>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5" /></symbol>
       <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></symbol>
+      <symbol id="i-fresh" viewBox="0 0 24 24"><rect x="11" y="4.5" width="9.5" height="15" rx="2.2" /><path d="M8 12H2.8M5.6 9.2L2.8 12l2.8 2.8" /></symbol>
     </svg>
 
     <main class="app" data-mode="random">
@@ -84,7 +85,11 @@
         </div>
       </section>
 
-      <button class="swipe" id="reset" type="button">Новая раздача · или смахни стол влево</button>
+      <button class="fresh" id="reset" type="button">
+        <svg><use href="#i-fresh" /></svg>
+        <b>Новая раздача</b>
+        <span aria-hidden="true">или смахни стол</span>
+      </button>
     </main>
 
     <div class="layer" id="picker" hidden>

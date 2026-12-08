@@ -478,7 +478,7 @@ svg .fill {
 }
 
 .app.picking .controls,
-.app.picking .swipe {
+.app.picking .fresh {
   visibility: hidden;
 }
 
@@ -905,12 +905,34 @@ svg .fill {
   border-color: var(--acc);
 }
 
-.swipe {
+.fresh {
   margin-top: auto;
-  padding: 0;
-  text-align: center;
-  font: 600 11px/1.3 var(--ff-b);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 14px 0 12px;
+  border: 2.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surf);
+  color: var(--ink);
+  box-shadow: 3px 3px 0 var(--line);
+}
+
+.fresh b {
+  font: 800 13px/1 var(--ff-d);
+  letter-spacing: -0.01em;
+}
+
+.fresh span {
+  margin-left: auto;
+  font: 700 11px/1 var(--ff-b);
   color: var(--mute);
+}
+
+.fresh:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--line);
 }
 
 /* picker */
