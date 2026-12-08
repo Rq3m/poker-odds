@@ -1,14 +1,16 @@
 import { DurableObject } from 'cloudflare:workers';
 import { authenticate } from './auth.ts';
 import { GameError } from './errors.ts';
+import { sendTurnNotice } from './notify.ts';
 import { CryptoRandom } from './random.ts';
-import { errorMessage, parseMessage, Room, type Peer } from './room.ts';
-import { createTable, MAX_SEATS, type TableState } from './table.ts';
+import { errorMessage, parseMessage, Room, type Message, type Peer } from './room.ts';
+import { createTable, MAX_SEATS, restore, type TableState } from './table.ts';
 import type { TournamentConfig } from './tournament.ts';
 
 export interface Env {
   TABLES: DurableObjectNamespace<TableRoom>;
   BOT_TOKEN?: string;
+  BOT_NAME?: string;
   DEV_AUTH?: string;
 }
 
@@ -24,6 +26,7 @@ export interface TableInfo {
 
 interface Attachment {
   userId?: string;
+  hidden?: boolean;
 }
 
 const KEY = 'table';
@@ -36,7 +39,7 @@ export class TableRoom extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
     ctx.blockConcurrencyWhile(async () => {
       const state = await ctx.storage.get<TableState>(KEY);
-      if (state) this.room = this.open(state);
+      if (state) this.room = this.open(restore(state));
     });
   }
 
@@ -118,63 +121,114 @@ export class TableRoom extends DurableObject<Env> {
       }
       ws.serializeAttachment({ userId: user.id } satisfies Attachment);
       ws.send(JSON.stringify({ t: 'welcome', userId: user.id, name: user.name }));
-      await this.commit();
+      room.touch();
+      await this.commit(now);
+      ws.send(room.chatLog());
       return;
     }
 
-    const error = room.command(att.userId, data, now);
+    let msg: Message;
+    try {
+      msg = parseMessage(data);
+    } catch (e) {
+      if (!(e instanceof GameError)) throw e;
+      ws.send(errorMessage(e.code));
+      return;
+    }
+    if (msg.t === 'visible') {
+      if (typeof msg.on !== 'boolean') {
+        ws.send(errorMessage('bad_value'));
+        return;
+      }
+      ws.serializeAttachment({ ...att, hidden: !msg.on } satisfies Attachment);
+      await this.commit(now);
+      return;
+    }
+    const error = room.exec(att.userId, msg, now);
     if (error) {
       ws.send(errorMessage(error));
       return;
     }
-    await this.commit();
+    await this.commit(now);
   }
 
   async webSocketClose(ws: WebSocket, code: number): Promise<void> {
     try {
       ws.close(code === 1005 || code === 1006 ? 1000 : code);
     } catch {}
-    this.broadcast(ws);
+    await this.gone(ws);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
-    this.broadcast(ws);
+    await this.gone(ws);
   }
 
   async alarm(): Promise<void> {
     if (!this.room) return;
-    this.room.tick(Date.now());
-    await this.commit();
+    const now = Date.now();
+    this.room.tick(now, this.presence().online);
+    await this.commit(now);
+  }
+
+  private async gone(ws: WebSocket): Promise<void> {
+    if (!this.room) return;
+    this.room.touch();
+    await this.commit(Date.now(), ws);
+  }
+
+  private connections(except?: WebSocket): { ws: WebSocket; userId: string; hidden: boolean }[] {
+    const out = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === except) continue;
+      const att = ws.deserializeAttachment() as Attachment | null;
+      if (att?.userId) out.push({ ws, userId: att.userId, hidden: !!att.hidden });
+    }
+    return out;
+  }
+
+  private presence(except?: WebSocket): { online: Set<string>; visible: Set<string> } {
+    const all = this.connections(except);
+    return {
+      online: new Set(all.map((c) => c.userId)),
+      visible: new Set(all.filter((c) => !c.hidden).map((c) => c.userId)),
+    };
   }
 
   private peers(except?: WebSocket): Peer[] {
-    const peers: Peer[] = [];
-    for (const ws of this.ctx.getWebSockets()) {
-      if (ws === except) continue;
-      const userId = (ws.deserializeAttachment() as Attachment | null)?.userId;
-      if (!userId) continue;
-      peers.push({
-        userId,
-        send: (text) => {
-          try {
-            ws.send(text);
-          } catch {}
-        },
-      });
-    }
-    return peers;
+    return this.connections(except).map(({ ws, userId }) => ({
+      userId,
+      send: (text) => {
+        try {
+          ws.send(text);
+        } catch {}
+      },
+    }));
   }
 
-  private broadcast(except?: WebSocket): void {
-    this.room?.broadcast(this.peers(except));
-  }
-
-  private async commit(): Promise<void> {
+  private async commit(now: number, except?: WebSocket): Promise<void> {
     const room = this.room!;
+    const notice = room.table.turnNotice(this.presence(except).visible, now);
     await this.ctx.storage.put(KEY, room.state);
     const wake = room.table.nextWake();
     if (wake === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(wake);
-    this.broadcast();
+    room.flush(this.peers(except));
+    for (const id of room.kicked.splice(0)) {
+      for (const c of this.connections()) if (c.userId === id) c.ws.close(4002, 'kicked');
+    }
+    if (notice) this.ctx.waitUntil(this.notify(notice));
+  }
+
+  private async notify(userId: string): Promise<void> {
+    const { BOT_TOKEN: token, BOT_NAME: bot } = this.env;
+    if (!token || !bot) return;
+    const s = this.room!.state;
+    const result = await sendTurnNotice(fetch, token, bot, {
+      userId,
+      tableId: s.id,
+      smallBlind: s.smallBlind,
+      bigBlind: s.bigBlind,
+    });
+    if (result === 'failed') console.warn(`turn notice to ${userId} failed`);
   }
 }

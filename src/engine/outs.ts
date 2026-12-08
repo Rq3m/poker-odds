@@ -1,4 +1,4 @@
-import { DECK_SIZE, rankOf, type Card } from './cards.ts';
+import { rankOf, type Card } from './cards.ts';
 import {
   CATEGORY_NAMES,
   HIGH_CARD,
@@ -8,7 +8,11 @@ import {
   categoryOf,
   coreOf,
   evaluate,
+  evaluateShortDeck,
+  tierOf,
 } from './evaluator.ts';
+import { RANKS_PLURAL } from './names.ts';
+import { VARIANTS } from './variants.ts';
 
 export interface OutGroup {
   label: string;
@@ -34,40 +38,40 @@ export interface OutsResult extends Chances {
   pair: PairOuts | null;
 }
 
-const RANKS_PLURAL = [
-  'двойки', 'тройки', 'четвёрки', 'пятёрки', 'шестёрки', 'семёрки', 'восьмёрки',
-  'девятки', 'десятки', 'валеты', 'дамы', 'короли', 'тузы',
-];
-
 /**
  * Unseen cards that lift the hero to two pair or better (straights and flushes included)
  * in a way that depends on a hole card, so the board alone does not give the same hand.
  * Top-pair cards are reported apart in `pair`, only while the hero has no pair yet.
  * Cards in `removed` are out of the deck: never outs, and not counted as unseen.
+ * In short deck the hand order is the short-deck one and only the 36 cards from six up are dealt.
  */
 export function findOuts(
   hero: readonly Card[],
   board: readonly Card[],
   removed: readonly Card[] = [],
+  variant: 'holdem' | 'shortdeck' = 'holdem',
 ): OutsResult | null {
   if (board.length !== 3 && board.length !== 4) return null;
 
+  const rank = variant === 'shortdeck' ? evaluateShortDeck : evaluate;
+  const deck = VARIANTS[variant].deck;
   const dead = new Set([...hero, ...board, ...removed]);
   const boardRanks = new Set(board.map(rankOf));
   const pocketPair = rankOf(hero[0]!) === rankOf(hero[1]!);
-  const current = categoryOf(evaluate([...hero, ...board]));
+  const current = rank([...hero, ...board]);
 
   const byLabel = new Map<string, { category: number; cards: Card[] }>();
   const cards: Card[] = [];
 
-  for (let x = DECK_SIZE - 1; x >= 0; x--) {
+  for (let i = deck.length - 1; i >= 0; i--) {
+    const x = deck[i]!;
     if (dead.has(x)) continue;
-    const next = evaluate([...hero, ...board, x]);
+    const next = rank([...hero, ...board, x]);
     const category = categoryOf(next);
-    if (category <= current || category < TWO_PAIR) continue;
+    if (tierOf(next) <= tierOf(current) || category < TWO_PAIR) continue;
     if (category === TWO_PAIR && boardRanks.has(rankOf(x))) continue;
 
-    const shared = evaluate([...board, x]);
+    const shared = rank([...board, x]);
     if (categoryOf(shared) === category && coreOf(shared) >= coreOf(next)) continue;
 
     const label = labelFor(category, pocketPair && rankOf(x) === rankOf(hero[0]!));
@@ -77,11 +81,11 @@ export function findOuts(
     cards.push(x);
   }
 
-  const unseen = DECK_SIZE - dead.size;
+  const unseen = deck.length - dead.size;
   const groups = [...byLabel.entries()]
     .sort(([, a], [, b]) => b.cards.length - a.cards.length || b.category - a.category)
     .map(([label, g]) => ({ label, cards: g.cards }));
-  const pair = current === HIGH_CARD ? pairOuts(hero, board, dead, new Set(cards), unseen, board.length) : null;
+  const pair = categoryOf(current) === HIGH_CARD ? pairOuts(hero, board, dead, new Set(cards), unseen, board.length) : null;
 
   return {
     street: board.length === 3 ? 'flop' : 'turn',

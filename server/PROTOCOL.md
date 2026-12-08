@@ -23,11 +23,12 @@ Errors: `{ "error": "unauthorized" | "bad_blinds" | "bad_tournament" | "bad_mess
 
 ## WebSocket
 
-The first frame must be `{"t":"hello","initData":"…"}`. The answer is `{"t":"welcome","userId":"…","name":"…"}` followed by a `state`. A bad `initData` gets `{"t":"error","code":"unauthorized"}` and the socket is closed with code 4001.
-Joining makes the user a member of the table (up to 40 members, 9 seats). A member with no seat watches and can be given chips.
+The first frame must be `{"t":"hello","initData":"…"}`. The answer is `{"t":"welcome","userId":"…","name":"…"}` followed by a `state` and the recent chat (`{"t":"chat","lines":[…]}`, see [Talk](#talk)). A bad `initData` gets `{"t":"error","code":"unauthorized"}` and the socket is closed with code 4001; a user kicked from a hand still in progress gets `kicked` and code 4003.
+Joining makes the user a member of the table (up to 40 members, 9 seats). A member with no seat is a spectator: sees the seats, board, pot, actions and chat, never a hole card that was not shown, and can be given chips.
 
 After every change the server sends each connected user `{"t":"state","table":{…}}`, built for that user. Errors go only to the sender: `{"t":"error","code":"…"}`.
 `{"t":"ping"}` → `{"t":"pong"}`, answered without waking the table.
+`{"t":"visible","on":false|true}`: the Mini App went to the background or came back (send it on `visibilitychange`). Only for the «your turn» message; a fresh socket counts as visible.
 
 ### Client → server
 
@@ -35,14 +36,23 @@ After every change the server sends each connected user `{"t":"state","table":{�
 |---|---|---|
 | `{"t":"sit","seat":0..8}` | anyone | `seat_taken`, `already_seated`, `bad_seat` |
 | `{"t":"leave"}` | seated | Folds a live hand at once; the seat is freed when the hand ends. Chips stay with the player at this table. |
-| `{"t":"sitOut"}` / `{"t":"sitIn"}` | seated | Sitting out = not dealt from the next hand. |
-| `{"t":"act","action":"fold"\|"check"\|"call"\|"bet"\|"raise"\|"allin","amount":n}` | player to act | `amount` (for `bet`/`raise`) is the total the player's bet on this street becomes ("raise to"). `bet` and `raise` are the same thing. |
-| `{"t":"start"}` / `{"t":"pause"}` | creator | Start deals at once when two seated players have chips, then a new hand 6 s after each one ends. Pause lets the current hand finish. |
+| `{"t":"sitOut"}` / `{"t":"sitIn"}` | seated | «Отошёл»: keeps the seat, not dealt from the next hand until `sitIn`. See [missed blind](#sitting-out-and-the-missed-blind). |
+| `{"t":"act","action":"fold"\|"check"\|"call"\|"bet"\|"raise"\|"allin","amount":n}` | player to act | `amount` (for `bet`/`raise`) is the total the player's bet on this street becomes ("raise to"). `bet` and `raise` are the same thing. `paused` while the table is paused. |
+| `{"t":"runTwice","agree":true\|false}` | player in the vote | Answer to the run-it-twice question, see [Run it twice](#run-it-twice). `no_vote`, `not_in_hand`. |
+| `{"t":"show","cards":[0]\|[1]\|[0,1]}` | player dealt into the last hand | Turns up one or both hole cards of `lastHand` (indexes into the player's `hole`). Allowed until the next hand ends; adds to what is already shown. `not_in_hand`, `bad_value`. |
+| `{"t":"rabbit"}` | player who folded in the last hand | Rabbit hunt: the board cards that would have come go to this player only (`you.rabbit`). `not_folded`, `no_rabbit` (the hand reached the river or ran out). |
+| `{"t":"straddle","on":true\|false}` | seated | Post a straddle whenever this player is left of the big blind. Kept until turned off; `straddle_off` when the table rule is off. |
+| `{"t":"start"}` / `{"t":"pause"}` | creator | Start deals at once when two seated players have chips, then a new hand 6 s after each one ends; after a pause it resumes. Pause: between hands nothing more is dealt; in a hand the clock (turn, time bank, vote) stops and nobody may act (`paused`) until `start`, which gives back exactly the time that was left. |
 | `{"t":"issue","userId":"…","amount":n}` | creator | Adds chips (1 … 10⁹) to a member. Not to a player dealt into the hand in progress (`in_hand`). The only way chips appear. |
+| `{"t":"take","userId":"…","amount":n}` | creator | Takes chips back from a member's stack (1 … the stack, else `amount_too_big`). Not from a player dealt into the hand in progress (`in_hand`). Written to `issued` with a negative amount. |
+| `{"t":"kick","userId":"…"}` | creator | Removes a member. Not yourself (`bad_value`). In a hand: folded at once (an all-in hand stays live), removed with what is left of the stack when the hand ends; until then the user cannot rejoin (`kicked`). Between hands: removed at once. The removed stack goes to `issued` as a negative amount. The user gets `{"t":"kicked"}` and the socket is closed with code 4002. Nothing stops them from opening the invite link again: they come back as a spectator with no chips. |
 | `{"t":"blinds","small":n,"big":n}` | creator | From the next hand. |
 | `{"t":"helper","on":true\|false}` | creator | Equity helper flag for everyone. |
+| `{"t":"rules","straddle":bool,"runItTwice":bool}` | creator | Either field or both. `straddle` (default off) from the next hand; turning it off clears every player's `straddle`. `runItTwice` (default on at a cash table, off at a tournament) from the next vote. |
+| `{"t":"group","link":"https://t.me/…"\|null}` | creator | The table's Telegram group, for a «Позвонить в группу» button. `https://t.me/` and up to 128 of `A–Z a–z 0–9 _ + / -`, else `bad_link`; `null` removes it. |
+| `{"t":"chat","text":"…"}`, `{"t":"phrase","id":"…"}`, `{"t":"react","emoji":"…"}`, `{"t":"throw","item":"…","to":"userId"}` | see [Talk](#talk) | |
 
-Error codes: `bad_message`, `unknown_message`, `forbidden`, `not_a_member`, `table_full`, `bad_seat`, `seat_taken`, `already_seated`, `not_seated`, `no_hand`, `no_action_pending`, `not_your_turn`, `bad_action`, `bad_amount`, `amount_too_small`, `amount_too_big`, `cannot_check`, `nothing_to_call`, `cannot_raise`, `in_hand`, `bad_blinds`, `bad_value`.
+Error codes: `bad_message`, `unknown_message`, `forbidden`, `not_a_member`, `table_full`, `bad_seat`, `seat_taken`, `already_seated`, `not_seated`, `no_hand`, `no_action_pending`, `not_your_turn`, `bad_action`, `bad_amount`, `amount_too_small`, `amount_too_big`, `cannot_check`, `nothing_to_call`, `cannot_raise`, `in_hand`, `bad_blinds`, `bad_value`, `paused`, `no_vote`, `not_in_hand`, `not_folded`, `no_rabbit`, `straddle_off`, `bad_link`, `kicked`, `bad_text`, `bad_phrase`, `bad_emoji`, `bad_item`, `bad_target`, `rate_limited`.
 Tournament tables only: `cash_only`, `registration_closed`, `busted`, `not_enough_players`, `tournament_over` (see [Tournament](#tournament)).
 
 The frames are the same at a tournament table; what some of them mean there is in [Tournament](#tournament).
@@ -71,27 +81,51 @@ The frames are the same at a tournament table; what some of them mean there is i
     "pot": 60,                     // everything put in this hand, bets on the current street included
     "currentBet": 20,
     "toActSeat": 2,
-    "deadline": 1765190000000,     // the turn auto-checks (if free) or auto-folds at this time
+    "deadline": 1765190000000,     // the turn (or the run-it-twice vote) ends at this time; null while paused
+    "timeBank": false,             // true: the player to act is on the time bank, deadline includes it
+    "pausedLeft": null,            // while paused: ms that were left on the clock
+    "straddleSeat": null,          // seat that posted a straddle this hand
+    "runItTwice": null,            // during the vote: { "123": true, "456": null } (null = not answered yet)
     "actions": [{ "seat": 1, "street": "preflop", "action": "sb", "to": 5 }, { "seat": 2, "street": "flop", "action": "bet", "to": 20, "auto": true }]
-  },
+  },                               // action: fold check call bet raise allin, blinds sb bb straddle post
   "lastHand": {                    // the hand that ended last
     "id": 6, "board": ["…"], "byFold": false,
     "pots": [{ "amount": 300, "eligible": ["123", "456"], "winners": ["123"] }],   // main pot first, then side pots
     "delta": { "123": 150, "456": -150 },
-    "shown": { "123": { "cards": ["Ks", "Kd"], "category": 3 } }   // live hands at showdown; empty when won by folds
+    "shown": { "123": { "cards": ["Ks", "Kd"], "category": 3 } },  // see Show or muck; category null unless both cards and a full board
+    "runs": null                   // run twice: [{ "board": […], "pots": [{ "amount": 150, "winners": ["123"] }] }, { … }]
   },
   "nextHandAt": 1765190006000,
-  "issued": [{ "to": "456", "amount": 1000, "at": 1765180000000 }],  // last 30 chip issues, visible to all
+  "issued": [{ "to": "456", "amount": 1000, "at": 1765180000000 }],  // last 30 chip issues (negative: taken or kicked), visible to all
   "tournament": null,              // cash table; for a tournament see below
+  "rules": { "straddle": false, "runItTwice": true },
+  "groupLink": null,               // "https://t.me/+…" when the creator set one
   "you": {
     "userId": "123", "isCreator": true, "seat": 0, "chips": 990,
     "hole": ["Ks", "Kd"],          // only your own cards; null when not dealt in
-    "legal": { "canCheck": false, "toCall": 10, "canRaise": true, "minRaiseTo": 40, "maxRaiseTo": 990 }  // only on your turn
+    "legal": { "canCheck": false, "toCall": 10, "canRaise": true, "minRaiseTo": 40, "maxRaiseTo": 990 },  // only on your turn, null while paused
+    "canRabbit": false,            // you folded in lastHand and it ended before the river
+    "rabbit": null                 // after a `rabbit` request: the cards that would have come; only you get them
   }
 }
 ```
 
+Each seat also has `timeBank` (ms left in the player's time bank), `straddle` (posts a straddle when left of the big blind) and `owesBlind` (will post a big blind on the first hand back).
+
 `category`: 0 high card, 1 pair, 2 two pair, 3 trips, 4 straight, 5 flush, 6 full house, 7 quads, 8 straight flush.
+
+`lastHand.pots[].winners` with a board run twice: everyone who won either half.
+
+### Server → client
+
+| Frame | When |
+|---|---|
+| `{"t":"state","table":{…}}` | After every change of the game, built for each user. |
+| `{"t":"chat","lines":[{ "id": 12, "userId": "123", "name": "Сергей", "text": "Блеф!", "phrase": "bluff", "at": 1765190000000 }]}` | A new chat line (one), and right after joining the last 50 (oldest first). `phrase` is the quick phrase id or `null` for free text. Ids grow by one; a client can drop lines it already has. |
+| `{"t":"reaction","from":"123","emoji":"😂","at":…}` | Shown above the player; not kept. |
+| `{"t":"throw","from":"123","to":"456","item":"tomato","at":…}` | Flies from one seat to the other; not kept. |
+| `{"t":"kicked"}` | To the kicked user only, then the socket closes (4002). |
+| `{"t":"error","code":"…"}` | To the sender only. |
 
 ## Rules
 
@@ -101,6 +135,51 @@ The frames are the same at a tournament table; what some of them mean there is i
 - The part of a bet nobody called goes back to the bettor before pots are formed. Main and side pots by contribution; folded chips stay in. Ties split; an odd chip goes to the first winner left of the button.
 - When betting is over (all but one all-in) the rest of the board is dealt at once.
 - Turn timer 30 s: auto-check when free, else auto-fold. Two timeouts in a row sit the player out.
+- A player who sits down while a hand runs is dealt in from the next hand, with no blind to post. Players pick a free seat themselves.
+
+### Time bank and disconnects
+
+Every player has a time bank: 60 s at the start, +5 s for every hand dealt in, never above 60 s. When the 30 s run out and the player has a socket open, the bank starts at once (`hand.timeBank` true, `hand.deadline` moved by the whole bank); acting charges the time used, an empty bank ends in the usual auto-check / auto-fold. A player with no open socket gets no time bank: at 30 s the turn is checked if free, else folded, and the seat is kept. Two timeouts in a row sit the player out.
+
+### Sitting out and the missed blind
+
+A player who sits out (or is sat out by two timeouts) keeps the seat and is skipped. Rule for blinds: a seated player with chips who sits out while a hand is dealt owes one big blind (`owesBlind`). In the first hand back it is posted before the cards as a live bet (`"action": "post"`), like a second big blind: it counts towards the call and the player still gets the option to check or raise. A player who is in the small or big blind in that hand posts nothing extra. Leaving the seat clears the debt. Not at tournament tables, where a sat-out player is dealt in anyway.
+
+### Straddle
+
+Table rule `straddle`, off by default. When it is on, a player who sent `{"t":"straddle","on":true}` and is the first seat left of the big blind posts 2 × big blind before the cards, if the stack covers it and at least three players are dealt in. The straddle is the bet to call, the minimum raise is to 4 × big blind, the action starts left of the straddler and the straddler acts last preflop (with the option to raise if everyone calls).
+
+### Run it twice
+
+Table rule `runItTwice`, on by default at cash tables, off at tournaments. When the betting is over before the river because every live player but at most one is all-in, nothing more is dealt and every live player is asked (`hand.runItTwice`). The vote ends after 10 s or at the first `false`: then the board is dealt once. When everyone agrees, the rest of the board is dealt twice: the first run takes the next cards of the deck, the second run the cards after those, the cards already out stay on both boards. Every pot, side pots too, is cut in two halves (an odd chip to the first run) and each half goes to the best hand among that pot's players on its own board, with the usual ties and odd chip rule. Leaving or being kicked during the vote counts as `false`.
+
+### Show or muck
+
+- With an all-in at showdown every live hand is turned up.
+- Otherwise the last player who bet or raised on the river shows first; with no river bet, the first live player left of the button. Then, going left, a player shows only a hand that beats or ties the best one shown so far; the others are mucked and never sent.
+- A hand won without a showdown is mucked by default.
+- After the hand anyone who was dealt in may still show one card or both with `show` (a winner without showdown, a mucked loser, a player who folded), until the next hand ends.
+
+### Rabbit hunt
+
+When a hand ends before the river, a player who folded in it may send `rabbit` and gets the board cards that would have come (`you.rabbit`), from the same deck the hand was dealt from. Nobody else, spectators included, ever gets them.
+
+### «Твой ход» in Telegram
+
+When it is a player's turn and that player has no open socket, or every socket reported `visible: false`, the server sends a Telegram message from the bot: «Твой ход за столом 5/10» with a button «Открыть стол» → `https://t.me/<BOT_NAME>?startapp=<tableId>`. At most one message per player every 3 minutes, never while the table is paused. A user who never pressed Start in the bot (Telegram answers 403) is skipped quietly. Needs `BOT_TOKEN` (secret) and `BOT_NAME` (`wrangler.toml` var); without them nothing is sent.
+
+## Talk
+
+Everything is relayed to every socket at the table, spectators included.
+
+| Frame | Who | Rule |
+|---|---|---|
+| `{"t":"chat","text":"…"}` | member | Control characters and runs of spaces become one space, then trimmed; 1 … 200 characters, else `bad_text`. |
+| `{"t":"phrase","id":"bluff"}` | member | Quick phrase, sent as a chat line. Ids: `bluff` «Блеф!», `lucky` «Ну ты и везунчик», `nice` «Красиво сыграно», `hurry` «Давай быстрее», `think` «Дай подумать», `wow` «Вот это раздача!», `oops` «Упс…», `gg` «Хорошая игра», `thanks` «Спасибо», `sorry` «Извини». Else `bad_phrase`. |
+| `{"t":"react","emoji":"😂"}` | seated | One of 👍 👏 😂 😎 😮 🤔 😢 😡 🔥 💪 🙏 🤡, else `bad_emoji`. |
+| `{"t":"throw","item":"tomato","to":"456"}` | seated | Items: `tomato`, `egg`, `flower`, `beer`, `coffee`, `heart`, `cake`, `fish` (else `bad_item`), at another seated player (else `bad_target`). |
+
+Rate limit: 5 of these frames per user in any 10 s, all kinds together; more gets `rate_limited`. The table keeps the last 50 chat lines (text and phrases); reactions and throws are not kept.
 - Every deal is fair: CSPRNG (`crypto.getRandomValues`) Fisher–Yates shuffle, nothing else touches the deck. Hole cards and the board are fixed at the deal.
 
 ## Tournament
@@ -144,6 +223,8 @@ A new level applies from the next hand; a hand in progress keeps its blinds and 
 | `start` | Creator. First time: starts the tournament with every seated player (`not_enough_players` if fewer than 2), gives each `startingStack`, starts level 1 and deals at once. After a `pause`: resumes, the level clock runs again. |
 | `pause` | Creator. As at a cash table, and the level clock stops. |
 | `issue`, `blinds` | `cash_only`. Nobody gets chips other than the starting stack; there are no rebuys. |
+| `take` | `cash_only`. |
+| `kick` | Removes a spectator, or a registered player before the start. A seated player after the start: `cash_only`. |
 | anything after the end | `tournament_over`. The table only shows the results. |
 
 ### Eliminations and the end

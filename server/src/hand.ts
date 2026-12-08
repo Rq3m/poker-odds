@@ -3,9 +3,11 @@ import { evaluate } from '../../src/engine/evaluator.ts';
 import { GameError } from './errors.ts';
 
 export const TURN_MS = 30_000;
+export const VOTE_MS = 10_000;
 
 export type Street = 'preflop' | 'flop' | 'turn' | 'river';
 export type ActionKind = 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin';
+export type Blind = 'sb' | 'bb' | 'straddle' | 'post';
 
 export interface Seated {
   userId: string;
@@ -30,7 +32,7 @@ export interface HandPlayer {
 export interface LoggedAction {
   seat: number;
   street: Street;
-  action: ActionKind | 'sb' | 'bb';
+  action: ActionKind | Blind;
   to: number;
   auto?: true;
 }
@@ -41,12 +43,26 @@ export interface Pot {
   winners: string[];
 }
 
+export interface Run {
+  board: Card[];
+  values: Record<string, number>;
+  pots: { amount: number; winners: string[] }[];
+}
+
 export interface HandResult {
   byFold: boolean;
   pots: Pot[];
   won: Record<string, number>;
   shown: Record<string, Card[]>;
   values: Record<string, number>;
+  runs: Run[] | null;
+}
+
+export interface HandOptions {
+  ante?: number;
+  straddle?: readonly string[];
+  posting?: readonly string[];
+  offerTwice?: boolean;
 }
 
 export interface HandState {
@@ -54,16 +70,23 @@ export interface HandState {
   button: number;
   sbSeat: number;
   bbSeat: number;
+  straddleSeat: number | null;
   bigBlind: number;
   ante: number;
   players: HandPlayer[];
   board: Card[];
   rest: Card[];
+  spare: Card[];
   street: Street;
   currentBet: number;
   lastRaise: number;
+  aggressor: number | null;
   toAct: number | null;
   deadline: number | null;
+  bankFrom: number | null;
+  pausedAt: number | null;
+  offerTwice: boolean;
+  votes: Record<string, boolean | null> | null;
   log: LoggedAction[];
   result: HandResult | null;
 }
@@ -86,8 +109,9 @@ export function startHand(
   bigBlind: number,
   deck: readonly Card[],
   now: number,
-  ante = 0,
+  o: HandOptions = {},
 ): HandState {
+  const ante = o.ante ?? 0;
   const n = seated.length;
   if (n < 2) throw new GameError('not_enough_players');
   const players: HandPlayer[] = seated.map((s, i) => ({
@@ -112,16 +136,23 @@ export function startHand(
     button: buttonSeat,
     sbSeat: players[sbIdx]!.seat,
     bbSeat: players[bbIdx]!.seat,
+    straddleSeat: null,
     bigBlind,
     ante,
     players,
     board: [],
     rest: deck.slice(2 * n, 2 * n + 5),
+    spare: deck.slice(2 * n + 5, 2 * n + 10),
     street: 'preflop',
     currentBet: bigBlind,
     lastRaise: bigBlind,
+    aggressor: null,
     toAct: null,
     deadline: null,
+    bankFrom: null,
+    pausedAt: null,
+    offerTwice: o.offerTwice ?? false,
+    votes: null,
     log: [],
     result: null,
   };
@@ -133,12 +164,27 @@ export function startHand(
       if (p.stack === 0) p.allIn = true;
     }
   }
-  put(players[sbIdx]!, smallBlind);
-  h.log.push({ seat: players[sbIdx]!.seat, street: 'preflop', action: 'sb', to: players[sbIdx]!.bet });
-  put(players[bbIdx]!, bigBlind);
-  h.log.push({ seat: players[bbIdx]!.seat, street: 'preflop', action: 'bb', to: players[bbIdx]!.bet });
-  moveOn(h, bbIdx, now);
+  blind(h, sbIdx, smallBlind, 'sb');
+  blind(h, bbIdx, bigBlind, 'bb');
+  let last = bbIdx;
+  const utg = players[(bbIdx + 1) % n]!;
+  if (n > 2 && o.straddle?.includes(utg.userId) && utg.stack >= 2 * bigBlind) {
+    last = (bbIdx + 1) % n;
+    blind(h, last, 2 * bigBlind, 'straddle');
+    h.currentBet = h.lastRaise = 2 * bigBlind;
+    h.straddleSeat = utg.seat;
+  }
+  players.forEach((p, i) => {
+    if (o.posting?.includes(p.userId) && p.bet === 0 && !p.allIn) blind(h, i, bigBlind, 'post');
+  });
+  moveOn(h, last, now);
   return h;
+}
+
+function blind(h: HandState, i: number, amount: number, action: Blind): void {
+  const p = h.players[i]!;
+  put(p, amount);
+  h.log.push({ seat: p.seat, street: 'preflop', action, to: p.bet });
 }
 
 function put(p: HandPlayer, amount: number): void {
@@ -197,6 +243,7 @@ export function act(h: HandState, userId: string, kind: ActionKind, amount: numb
       for (const q of h.players) if (q !== p) q.acted = false;
     }
     h.currentBet = to;
+    h.aggressor = i;
     put(p, to - p.bet);
   };
 
@@ -228,7 +275,12 @@ export function act(h: HandState, userId: string, kind: ActionKind, amount: numb
 }
 
 export function timeout(h: HandState, now: number): void {
-  if (h.result || h.toAct === null) return;
+  if (h.result) return;
+  if (h.votes) {
+    runOut(h, false);
+    return;
+  }
+  if (h.toAct === null) return;
   const i = h.toAct;
   const p = h.players[i]!;
   const kind = legal(h, i).canCheck ? 'check' : 'fold';
@@ -236,8 +288,20 @@ export function timeout(h: HandState, now: number): void {
   h.log[h.log.length - 1]!.auto = true;
 }
 
+export function vote(h: HandState, userId: string, agree: boolean): void {
+  if (!h.votes) throw new GameError('no_vote');
+  if (!Object.hasOwn(h.votes, userId)) throw new GameError('not_in_hand');
+  h.votes[userId] = agree;
+  if (!agree) runOut(h, false);
+  else if (Object.values(h.votes).every((v) => v)) runOut(h, true);
+}
+
 export function foldOut(h: HandState, userId: string, now: number): void {
   if (h.result) return;
+  if (h.votes) {
+    if (Object.hasOwn(h.votes, userId)) vote(h, userId, false);
+    return;
+  }
   const i = h.players.findIndex((p) => p.userId === userId);
   const p = h.players[i];
   if (!p || !canStillAct(p)) return;
@@ -262,6 +326,7 @@ function moveOn(h: HandState, from: number, now: number): void {
     if (needsAction(h, i)) {
       h.toAct = i;
       h.deadline = now + TURN_MS;
+      h.bankFrom = null;
       return;
     }
   }
@@ -290,18 +355,24 @@ function returnUncalled(h: HandState): void {
 function closeRound(h: HandState, now: number): void {
   h.toAct = null;
   h.deadline = null;
+  h.bankFrom = null;
   returnUncalled(h);
   for (const p of h.players) p.bet = 0;
   const active = h.players.filter(canStillAct).length;
   if (h.street === 'river' || active <= 1) {
-    h.board.push(...h.rest.splice(0));
-    showdown(h);
+    if (h.offerTwice && h.rest.length > 0) {
+      h.votes = Object.fromEntries(h.players.filter(isLive).map((p) => [p.userId, null]));
+      h.deadline = now + VOTE_MS;
+      return;
+    }
+    runOut(h, false);
     return;
   }
   h.street = NEXT_STREET[h.street];
   h.board.push(...h.rest.splice(0, h.street === 'flop' ? 3 : 1));
   h.currentBet = 0;
   h.lastRaise = h.bigBlind;
+  h.aggressor = null;
   for (const p of h.players) {
     p.acted = false;
     p.actedAt = 0;
@@ -309,10 +380,21 @@ function closeRound(h: HandState, now: number): void {
   moveOn(h, h.players.findIndex((p) => p.seat === h.button), now);
 }
 
+function runOut(h: HandState, twice: boolean): void {
+  h.votes = null;
+  h.deadline = null;
+  const missing = h.rest.length;
+  h.board.push(...h.rest.splice(0));
+  const boards = [h.board];
+  if (twice) boards.push([...h.board.slice(0, h.board.length - missing), ...h.spare.slice(0, missing)]);
+  showdown(h, boards);
+}
+
 function finishByFold(h: HandState): void {
   returnUncalled(h);
   h.toAct = null;
   h.deadline = null;
+  h.bankFrom = null;
   const winner = h.players.find(isLive)!;
   const amount = h.players.reduce((s, p) => s + p.committed, 0);
   for (const p of h.players) p.bet = 0;
@@ -323,6 +405,7 @@ function finishByFold(h: HandState): void {
     won: { [winner.userId]: amount },
     shown: {},
     values: {},
+    runs: null,
   };
 }
 
@@ -343,31 +426,57 @@ export function buildPots(players: readonly HandPlayer[]): Omit<Pot, 'winners'>[
   return pots;
 }
 
-function showdown(h: HandState): void {
+function showdown(h: HandState, boards: Card[][]): void {
   const n = h.players.length;
   const buttonIdx = h.players.findIndex((p) => p.seat === h.button);
   const order = Array.from({ length: n }, (_, k) => h.players[(buttonIdx + 1 + k) % n]!);
-  const values: Record<string, number> = {};
-  const shown: Record<string, Card[]> = {};
-  for (const p of h.players.filter(isLive)) {
-    values[p.userId] = evaluate([...p.hole, ...h.board]);
-    shown[p.userId] = p.hole;
-  }
+  const live = order.filter(isLive);
+  const runs: Run[] = boards.map((board) => ({
+    board,
+    values: Object.fromEntries(live.map((p) => [p.userId, evaluate([...p.hole, ...board])])),
+    pots: [],
+  }));
   const won: Record<string, number> = {};
   const pots: Pot[] = buildPots(h.players).map((pot) => {
-    const best = Math.max(...pot.eligible.map((u) => values[u]!));
-    const winners = order.filter((p) => pot.eligible.includes(p.userId) && values[p.userId] === best);
-    const share = Math.floor(pot.amount / winners.length);
-    let odd = pot.amount - share * winners.length;
-    for (const w of winners) {
-      const x = share + (odd > 0 ? 1 : 0);
-      if (odd > 0) odd--;
-      w.stack += x;
-      won[w.userId] = (won[w.userId] ?? 0) + x;
-    }
-    return { ...pot, winners: winners.map((w) => w.userId) };
+    const winners = new Set<string>();
+    runs.forEach((run, r) => {
+      const amount = r === 0 ? Math.ceil(pot.amount / runs.length) : Math.floor(pot.amount / runs.length);
+      const best = Math.max(...pot.eligible.map((u) => run.values[u]!));
+      const ws = order.filter((p) => pot.eligible.includes(p.userId) && run.values[p.userId] === best);
+      const share = Math.floor(amount / ws.length);
+      let odd = amount - share * ws.length;
+      for (const w of ws) {
+        const x = share + (odd > 0 ? 1 : 0);
+        if (odd > 0) odd--;
+        w.stack += x;
+        won[w.userId] = (won[w.userId] ?? 0) + x;
+        winners.add(w.userId);
+      }
+      run.pots.push({ amount, winners: ws.map((w) => w.userId) });
+    });
+    return { ...pot, winners: order.filter((p) => winners.has(p.userId)).map((p) => p.userId) };
   });
-  h.result = { byFold: false, pots, won, shown, values };
+  const values = runs[0]!.values;
+  h.result = { byFold: false, pots, won, shown: tabled(h, live, values), values, runs: runs.length > 1 ? runs : null };
+}
+
+/**
+ * With an all-in every live hand is turned up. Otherwise the river's last aggressor (or the first
+ * live player left of the button) shows first, and each next player shows only to beat or tie the best hand so far.
+ */
+function tabled(h: HandState, live: readonly HandPlayer[], values: Record<string, number>): Record<string, Card[]> {
+  if (live.some((p) => p.allIn)) return Object.fromEntries(live.map((p) => [p.userId, p.hole]));
+  const first = h.aggressor === null ? 0 : Math.max(0, live.indexOf(h.players[h.aggressor]!));
+  const shown: Record<string, Card[]> = {};
+  let best = -Infinity;
+  for (let k = 0; k < live.length; k++) {
+    const p = live[(first + k) % live.length]!;
+    const v = values[p.userId]!;
+    if (k > 0 && v < best) continue;
+    shown[p.userId] = p.hole;
+    best = Math.max(best, v);
+  }
+  return shown;
 }
 
 export const potTotal = (h: HandState): number => h.players.reduce((s, p) => s + p.committed, 0);

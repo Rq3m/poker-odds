@@ -7,6 +7,7 @@ class Player {
   readonly ws: WebSocket;
   readonly inbox: Msg[] = [];
   readonly opened: Promise<unknown>;
+  readonly closed: Promise<number>;
   private waiters: (() => void)[] = [];
 
   constructor(id: string, tableId: string) {
@@ -16,6 +17,7 @@ class Player {
       this.ws.addEventListener('open', resolve, { once: true });
       this.ws.addEventListener('error', reject, { once: true });
     });
+    this.closed = new Promise((resolve) => this.ws.addEventListener('close', (e) => resolve(e.code), { once: true }));
     this.ws.addEventListener('message', (e) => {
       this.inbox.push(JSON.parse(String(e.data)));
       for (const w of this.waiters.splice(0)) w();
@@ -156,5 +158,82 @@ entrants[2]!.send({ t: 'sit', seat: 7 });
 check((await entrants[2]!.until((m) => m.t === 'error', late)).code === 'tournament_over', 'the finished table is read-only');
 for (const p of entrants) p.ws.close();
 console.log(`tournament ${tid}: all good`);
+
+const rCreated = await fetch(`${base}/tables`, {
+  method: 'POST',
+  headers: { Authorization: 'tma dev:1:Host', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ smallBlind: 5, bigBlind: 10 }),
+});
+const rid = ((await rCreated.json()) as { id: string }).id;
+const [rh, ra, rb, rs] = ['1', '2', '3', '4'].map((n) => new Player(n, rid)) as [Player, Player, Player, Player];
+for (const p of [rh, ra, rb, rs]) await p.open();
+const errorFrom = async (p: Player, msg: Msg) => {
+  const n = p.inbox.length;
+  p.send(msg);
+  return (await p.until((m) => m.t === 'error', n)).code;
+};
+
+rh.send({ t: 'group', link: 'https://t.me/+smokeTest' });
+await rs.until((m) => m.t === 'state' && m.table.groupLink === 'https://t.me/+smokeTest');
+check(rs.state.rules.runItTwice && !rs.state.rules.straddle, 'group link and default rules reach a spectator');
+
+rs.send({ t: 'chat', text: 'Всем привет' });
+for (const p of [rh, ra, rb, rs]) await p.until((m) => m.t === 'chat' && m.lines[0]?.text === 'Всем привет');
+check(true, 'a spectator chat line reaches everyone');
+check((await errorFrom(rs, { t: 'react', emoji: '😂' })) === 'not_seated', 'spectators cannot react');
+
+for (const [seat, p] of [rh, ra, rb].entries()) {
+  p.send({ t: 'sit', seat });
+  rh.send({ t: 'issue', userId: p.id, amount: 1000 });
+}
+rh.send({ t: 'take', userId: '2', amount: 100 });
+await rs.until((m) => m.t === 'state' && m.table.issued.some((x: any) => x.to === '2' && x.amount === -100));
+check(true, 'the creator takes chips back, logged as a negative issue');
+ra.send({ t: 'throw', item: 'tomato', to: '3' });
+await rs.until((m) => m.t === 'throw' && m.from === '2' && m.to === '3');
+check(true, 'a thrown tomato reaches a spectator');
+
+rh.send({ t: 'kick', userId: '3' });
+check((await rb.closed) === 4002 && rb.inbox.some((m) => m.t === 'kicked'), 'the kicked player is told and dropped');
+await rs.until((m) => m.t === 'state' && m.table.seats[2] === null && !m.table.members.some((x: any) => x.userId === '3'));
+check(true, 'the kicked seat is free');
+
+rh.send({ t: 'start' });
+for (let i = 0; i < 20 && !rs.state.hand?.runItTwice; i++) {
+  const p = [rh, ra].find((q) => q.state.you.legal);
+  if (p) p.send({ t: 'act', action: p.state.hand.currentBet > 10 ? 'call' : 'allin' });
+  await sleep(100);
+}
+check(rs.state.hand?.runItTwice, 'all-in before the river asks to run it twice');
+rh.send({ t: 'runTwice', agree: true });
+ra.send({ t: 'runTwice', agree: true });
+const twice = await rs.until((m) => m.t === 'state' && m.table.lastHand?.runs);
+check(twice.table.lastHand.runs.length === 2, 'the board is run twice for everyone');
+const cardRe = /"[2-9TJQKA][cdhs]"/;
+check(
+  rs.inbox
+    .filter((m) => m.t === 'state')
+    .every((m) => !m.table.you.hole && !cardRe.test(JSON.stringify({ ...m.table, hand: { ...m.table.hand, board: [] }, lastHand: null }))),
+  'the spectator never got a hole card',
+);
+
+rh.send({ t: 'pause' });
+rh.send({ t: 'start' });
+await rs.until((m) => m.t === 'state' && m.table.hand && m.table.hand.id === 2);
+rh.send({ t: 'pause' });
+await rs.until((m) => m.t === 'state' && m.table.hand?.pausedLeft > 0 && m.table.hand.deadline === null);
+const mover = [rh, ra].find((q) => q.state.hand.toActSeat === q.state.you.seat)!;
+check((await errorFrom(mover, { t: 'act', action: 'fold' })) === 'paused', 'a paused hand takes no action');
+rh.send({ t: 'start' });
+await rs.until((m) => m.t === 'state' && m.table.running && m.table.hand?.deadline);
+check(true, 'resume restarts the clock');
+
+rs.ws.close();
+const back = new Player('4', rid);
+await back.open();
+const log = await back.until((m) => m.t === 'chat');
+check(log.lines.some((l: any) => l.text === 'Всем привет'), 'a reconnecting client gets the recent chat');
+for (const p of [rh, ra, back]) p.ws.close();
+console.log(`rules table ${rid}: all good`);
 
 export {};

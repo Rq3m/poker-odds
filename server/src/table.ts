@@ -1,7 +1,8 @@
 import { shuffle } from './deal.ts';
 import { GameError } from './errors.ts';
-import { act, foldOut, startHand, timeout, type ActionKind, type HandResult, type HandState } from './hand.ts';
+import { act, foldOut, startHand, timeout, vote, type ActionKind, type HandResult, type HandState } from './hand.ts';
 import type { Random } from './random.ts';
+import type { ChatLine } from './talk.ts';
 import {
   levelMs,
   MAX_BLIND,
@@ -12,6 +13,7 @@ import {
   type TournamentConfig,
 } from './tournament.ts';
 import type { Card } from '../../src/engine/cards.ts';
+import { evaluate } from '../../src/engine/evaluator.ts';
 
 export { MAX_BLIND };
 
@@ -20,7 +22,11 @@ export const MAX_MEMBERS = 40;
 export const HAND_PAUSE_MS = 6000;
 export const MAX_MISSED = 2;
 export const MAX_ISSUE = 1_000_000_000;
+export const TIME_BANK_MS = 60_000;
+export const BANK_REFILL_MS = 5_000;
+export const NOTIFY_GAP_MS = 3 * 60_000;
 const ISSUED_KEPT = 30;
+const GROUP_LINK = /^https:\/\/t\.me\/[A-Za-z0-9_+\/-]{1,128}$/;
 
 export interface Member {
   id: string;
@@ -31,6 +37,15 @@ export interface Member {
   sittingOut: boolean;
   leaving: boolean;
   missed: number;
+  bank: number;
+  owes: boolean;
+  straddle: boolean;
+  kicked: boolean;
+}
+
+export interface Rules {
+  straddle: boolean;
+  runItTwice: boolean;
 }
 
 export interface Issued {
@@ -43,6 +58,10 @@ export interface LastHand extends HandResult {
   id: number;
   board: Card[];
   delta: Record<string, number>;
+  holes: Record<string, Card[]>;
+  folded: string[];
+  rabbit: Card[];
+  rabbitFor: string[];
 }
 
 export interface TableState {
@@ -62,6 +81,10 @@ export interface TableState {
   lastHand: LastHand | null;
   issued: Issued[];
   tournament?: Tournament;
+  rules: Rules;
+  groupLink: string | null;
+  chat: ChatLine[];
+  notified: Record<string, number>;
 }
 
 export interface CreateOptions {
@@ -104,6 +127,10 @@ export function createTable(o: CreateOptions): TableState {
     lastHand: null,
     issued: [],
     ...(o.tournament && { tournament: newTournament(o.tournament) }),
+    rules: { straddle: false, runItTwice: !o.tournament },
+    groupLink: null,
+    chat: [],
+    notified: {},
   };
 }
 
@@ -116,7 +143,44 @@ const newMember = (id: string, name: string, photo?: string): Member => ({
   sittingOut: false,
   leaving: false,
   missed: 0,
+  bank: TIME_BANK_MS,
+  owes: false,
+  straddle: false,
+  kicked: false,
 });
+
+/** Fills in what tables saved by an older version of the server lack. */
+export function restore(s: TableState): TableState {
+  s.rules ??= { straddle: false, runItTwice: !s.tournament };
+  s.groupLink ??= null;
+  s.chat ??= [];
+  s.notified ??= {};
+  for (const m of Object.values(s.members)) {
+    m.bank ??= TIME_BANK_MS;
+    m.owes ??= false;
+    m.straddle ??= false;
+    m.kicked ??= false;
+  }
+  const h = s.hand;
+  if (h) {
+    h.straddleSeat ??= null;
+    h.spare ??= [];
+    h.aggressor ??= null;
+    h.bankFrom ??= null;
+    h.pausedAt ??= null;
+    h.offerTwice ??= false;
+    h.votes ??= null;
+  }
+  const l = s.lastHand;
+  if (l) {
+    l.runs ??= null;
+    l.holes ??= {};
+    l.folded ??= [];
+    l.rabbit ??= [];
+    l.rabbitFor ??= [];
+  }
+  return s;
+}
 
 export class Table {
   constructor(
@@ -160,6 +224,7 @@ export class Table {
 
   join(userId: string, name: string, photo?: string): void {
     const m = this.state.members[userId];
+    if (m?.kicked) throw new GameError('kicked');
     if (m) {
       m.name = name;
       if (photo) m.photo = photo;
@@ -190,6 +255,7 @@ export class Table {
     m.seat = seat as number;
     m.sittingOut = false;
     m.missed = 0;
+    m.owes = false;
     this.maybeStart(now);
   }
 
@@ -199,14 +265,14 @@ export class Table {
     if (m.seat === null) throw new GameError('not_seated');
     if (t) {
       m.sittingOut = true;
-      if (this.inHand(userId)) foldOut(this.state.hand!, userId, now);
+      this.fold(userId, now);
       this.progress(now);
       return;
     }
     if (this.inHand(userId)) {
       m.leaving = true;
-      foldOut(this.state.hand!, userId, now);
-      this.settle(now);
+      this.fold(userId, now);
+      this.progress(now);
       return;
     }
     this.state.seats[m.seat] = null;
@@ -234,9 +300,75 @@ export class Table {
     this.open();
     const h = this.state.hand;
     if (!h) throw new GameError('no_hand');
+    if (h.pausedAt !== null) throw new GameError('paused');
+    const bankFrom = h.bankFrom;
     act(h, userId, kind, amount, now);
-    this.member(userId).missed = 0;
+    const m = this.member(userId);
+    m.missed = 0;
+    if (bankFrom !== null) m.bank = Math.max(0, m.bank - (now - bankFrom));
     this.progress(now);
+  }
+
+  vote(userId: string, agree: unknown, now: number): void {
+    this.open();
+    const h = this.state.hand;
+    if (!h) throw new GameError('no_hand');
+    if (typeof agree !== 'boolean') throw new GameError('bad_value');
+    vote(h, userId, agree);
+    this.progress(now);
+  }
+
+  show(userId: string, which: unknown): void {
+    const last = this.state.lastHand;
+    if (!last) throw new GameError('no_hand');
+    const hole = last.holes[userId];
+    if (!hole) throw new GameError('not_in_hand');
+    if (
+      !Array.isArray(which) ||
+      which.length < 1 ||
+      which.length > 2 ||
+      new Set(which).size !== which.length ||
+      !which.every((i) => i === 0 || i === 1)
+    ) {
+      throw new GameError('bad_value');
+    }
+    const shown = new Set([...(last.shown[userId] ?? []), ...which.map((i: number) => hole[i]!)]);
+    last.shown[userId] = hole.filter((c) => shown.has(c));
+    if (shown.size === 2 && last.board.length === 5) last.values[userId] ??= evaluate([...hole, ...last.board]);
+  }
+
+  rabbit(userId: string): void {
+    const last = this.state.lastHand;
+    if (!last) throw new GameError('no_hand');
+    if (!last.folded.includes(userId)) throw new GameError('not_folded');
+    if (last.rabbit.length === 0) throw new GameError('no_rabbit');
+    if (!last.rabbitFor.includes(userId)) last.rabbitFor.push(userId);
+  }
+
+  setStraddle(userId: string, on: unknown): void {
+    this.open();
+    const m = this.member(userId);
+    if (typeof on !== 'boolean') throw new GameError('bad_value');
+    if (m.seat === null) throw new GameError('not_seated');
+    if (on && !this.state.rules.straddle) throw new GameError('straddle_off');
+    m.straddle = on;
+  }
+
+  setRules(by: string, rules: { straddle?: unknown; runItTwice?: unknown }): void {
+    this.open();
+    this.creator(by);
+    const values = [rules.straddle, rules.runItTwice].filter((x) => x !== undefined);
+    if (!values.length || !values.every((x) => typeof x === 'boolean')) throw new GameError('bad_value');
+    const r = this.state.rules;
+    if (typeof rules.straddle === 'boolean') r.straddle = rules.straddle;
+    if (typeof rules.runItTwice === 'boolean') r.runItTwice = rules.runItTwice;
+    if (!r.straddle) for (const m of Object.values(this.state.members)) m.straddle = false;
+  }
+
+  setGroup(by: string, link: unknown): void {
+    this.creator(by);
+    if (link !== null && (typeof link !== 'string' || !GROUP_LINK.test(link))) throw new GameError('bad_link');
+    this.state.groupLink = link;
   }
 
   issue(by: string, to: string, amount: unknown, now: number): void {
@@ -248,9 +380,65 @@ export class Table {
     }
     if (this.inHand(to)) throw new GameError('in_hand');
     m.chips += amount as number;
-    this.state.issued.push({ to, amount: amount as number, at: now });
-    if (this.state.issued.length > ISSUED_KEPT) this.state.issued.splice(0, this.state.issued.length - ISSUED_KEPT);
+    this.record(to, amount as number, now);
     this.maybeStart(now);
+  }
+
+  take(by: string, from: string, amount: unknown, now: number): void {
+    this.cashOnly();
+    this.creator(by);
+    const m = this.member(from);
+    if (!Number.isSafeInteger(amount) || (amount as number) < 1) throw new GameError('bad_amount');
+    if (this.inHand(from)) throw new GameError('in_hand');
+    if ((amount as number) > m.chips) throw new GameError('amount_too_big');
+    m.chips -= amount as number;
+    this.record(from, -(amount as number), now);
+  }
+
+  kick(by: string, userId: string, now: number): void {
+    this.open();
+    this.creator(by);
+    if (userId === by) throw new GameError('bad_value');
+    const m = this.member(userId);
+    if (m.seat !== null && this.started()) throw new GameError('cash_only');
+    if (!this.inHand(userId)) {
+      this.remove(m, now);
+      return;
+    }
+    m.leaving = true;
+    m.kicked = true;
+    this.fold(userId, now);
+    this.progress(now);
+  }
+
+  turnNotice(visible: ReadonlySet<string>, now: number): string | null {
+    const h = this.state.hand;
+    if (!h || h.toAct === null || h.pausedAt !== null) return null;
+    const id = h.players[h.toAct]!.userId;
+    if (visible.has(id) || now - (this.state.notified[id] ?? -Infinity) < NOTIFY_GAP_MS) return null;
+    this.state.notified[id] = now;
+    return id;
+  }
+
+  private record(to: string, amount: number, at: number): void {
+    this.state.issued.push({ to, amount, at });
+    if (this.state.issued.length > ISSUED_KEPT) this.state.issued.splice(0, this.state.issued.length - ISSUED_KEPT);
+  }
+
+  private remove(m: Member, now: number): void {
+    if (m.seat !== null) this.state.seats[m.seat] = null;
+    if (m.chips > 0 && !this.tournament) this.record(m.id, -m.chips, now);
+    delete this.state.members[m.id];
+  }
+
+  private fold(userId: string, now: number): void {
+    const h = this.state.hand;
+    if (!h || !this.inHand(userId)) return;
+    if (h.bankFrom !== null && h.players[h.toAct!]!.userId === userId) {
+      const m = this.member(userId);
+      m.bank = Math.max(0, m.bank - (now - h.bankFrom));
+    }
+    foldOut(h, userId, now);
   }
 
   setBlinds(by: string, small: unknown, big: unknown): void {
@@ -276,6 +464,13 @@ export class Table {
       t.levelEndsAt = now + t.levelLeftMs;
       t.levelLeftMs = null;
     }
+    const h = this.state.hand;
+    if (h && h.pausedAt !== null) {
+      const shift = now - h.pausedAt;
+      if (h.deadline !== null) h.deadline += shift;
+      if (h.bankFrom !== null) h.bankFrom += shift;
+      h.pausedAt = null;
+    }
     this.state.running = true;
     if (!this.state.hand) this.state.nextHandAt = null;
     this.maybeStart(now);
@@ -289,14 +484,27 @@ export class Table {
       t.levelEndsAt = null;
     }
     this.state.running = false;
+    const h = this.state.hand;
+    if (h && h.pausedAt === null) h.pausedAt = now;
   }
 
-  tick(now: number): void {
+  tick(now: number, online: ReadonlySet<string> = new Set()): void {
     if (this.tournament?.status === 'finished') return;
     if (this.state.running) this.levelUp(now);
     const h = this.state.hand;
-    if (h && h.deadline !== null && now >= h.deadline) {
+    if (h && h.pausedAt === null && h.deadline !== null && now >= h.deadline) {
+      if (h.votes) {
+        timeout(h, now);
+        this.progress(now);
+        return;
+      }
       const m = this.state.members[h.players[h.toAct!]!.userId]!;
+      if (h.bankFrom === null && m.bank > 0 && online.has(m.id)) {
+        h.bankFrom = h.deadline;
+        h.deadline += m.bank;
+        return;
+      }
+      if (h.bankFrom !== null) m.bank = Math.max(0, m.bank - (now - h.bankFrom));
       timeout(h, now);
       m.missed++;
       if (m.missed >= MAX_MISSED) m.sittingOut = true;
@@ -308,7 +516,7 @@ export class Table {
 
   nextWake(): number | null {
     const s = this.state;
-    const wakes = [s.hand ? s.hand.deadline : s.running ? s.nextHandAt : null];
+    const wakes = [s.hand ? (s.hand.pausedAt === null ? s.hand.deadline : null) : s.running ? s.nextHandAt : null];
     if (s.running) wakes.push(this.tournament?.levelEndsAt ?? null);
     const due = wakes.filter((w): w is number => w !== null);
     return due.length ? Math.min(...due) : null;
@@ -376,11 +584,23 @@ export class Table {
     const deck = shuffle(this.random);
     s.handNo++;
     s.nextHandAt = null;
-    const ante = t ? t.config.levels[t.level]!.ante : 0;
-    s.hand = startHand(s.handNo, seated, s.button, s.smallBlind, s.bigBlind, deck, now, ante);
+    const willing = (key: 'straddle' | 'owes') => seated.filter((p) => s.members[p.userId]![key]).map((p) => p.userId);
+    s.hand = startHand(s.handNo, seated, s.button, s.smallBlind, s.bigBlind, deck, now, {
+      ante: t ? t.config.levels[t.level]!.ante : 0,
+      straddle: s.rules.straddle ? willing('straddle') : [],
+      posting: willing('owes'),
+      offerTwice: s.rules.runItTwice,
+    });
+    for (const p of seated) {
+      const m = s.members[p.userId]!;
+      m.owes = false;
+      m.bank = Math.min(TIME_BANK_MS, m.bank + BANK_REFILL_MS);
+    }
     if (t) {
       t.handsInLevel++;
       for (const p of seated) t.hands[p.userId] = (t.hands[p.userId] ?? 0) + 1;
+    } else {
+      for (const m of Object.values(s.members)) if (m.seat !== null && m.sittingOut && m.chips > 0) m.owes = true;
     }
     this.progress(now);
   }
@@ -406,10 +626,23 @@ export class Table {
       m.chips = p.stack;
       delta[p.userId] = p.stack - p.start;
     }
-    s.lastHand = { id: h.id, board: h.board, delta, ...h.result };
+    s.lastHand = {
+      id: h.id,
+      board: h.board,
+      delta,
+      ...h.result,
+      holes: Object.fromEntries(h.players.map((p) => [p.userId, p.hole])),
+      folded: h.players.filter((p) => p.folded).map((p) => p.userId),
+      rabbit: h.rest,
+      rabbitFor: [],
+    };
     s.hand = null;
     s.nextHandAt = now + HAND_PAUSE_MS;
     for (const m of Object.values(s.members)) {
+      if (m.kicked) {
+        this.remove(m, now);
+        continue;
+      }
       if (m.leaving && m.seat !== null) {
         s.seats[m.seat] = null;
         m.seat = null;
