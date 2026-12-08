@@ -37,6 +37,8 @@ jobs:
       - run: npm test
         working-directory: server
       - run: npm run build
+        env:
+          VITE_TG_BOT: TERN_TUAPSE_BOT
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
