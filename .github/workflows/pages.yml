@@ -39,6 +39,7 @@ jobs:
       - run: npm run build
         env:
           VITE_TG_BOT: TERN_TUAPSE_BOT
+          VITE_SERVER_URL: https://poker-server.rq3m-poker.workers.dev
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
