@@ -231,10 +231,10 @@ describe('blind levels', () => {
   it('pause stops the level clock and start resumes it', () => {
     const t = makeTournament(['c', 'a'], config({ levelHands: undefined, levelMinutes: 10 }));
     t.start(CREATOR, 0);
+    t.act(toAct(t), 'fold', undefined, 100_000);
     t.pause(CREATOR, 100_000);
     expect(t.tournament!.levelEndsAt).toBeNull();
     expect(t.tournament!.levelLeftMs).toBe(500_000);
-    t.act(toAct(t), 'fold', undefined, 100_000);
     expect(t.nextWake()).toBeNull();
     t.tick(2_000_000);
     expect(t.tournament!.level).toBe(0);
@@ -274,7 +274,7 @@ describe('blind levels', () => {
   });
 
   it('a stack smaller than the ante goes all-in for the ante and can win only the main pot', () => {
-    const h = startHand(1, seats([3, 1000, 1000]), 0, 10, 20, deckFor(['AsAh', '7c2d', '8h3s'], 'AdKc5h9sJd'), 0, 5);
+    const h = startHand(1, seats([3, 1000, 1000]), 0, 10, 20, deckFor(['AsAh', '7c2d', '8h3s'], 'AdKc5h9sJd'), 0, { ante: 5 });
     expect(h.players[0]).toMatchObject({ allIn: true, stack: 0, committed: 3, bet: 0 });
     expect(potTotal(h)).toBe(3 + 15 + 25);
     expect(h.players[h.toAct!]!.userId).toBe('p1');

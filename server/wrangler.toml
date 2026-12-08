@@ -9,3 +9,6 @@ class_name = "TableRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["TableRoom"]
+
+[vars]
+BOT_NAME = "TERN_TUAPSE_BOT"
