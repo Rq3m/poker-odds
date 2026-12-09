@@ -357,3 +357,70 @@ describe('my tables and standing tables', () => {
     expect(store.tables('p0')[0]).toMatchObject({ id: 'tablnextfr', standing: true });
   });
 });
+
+describe('every variant', () => {
+  const checkDown = (n: number): Move[] =>
+    Array.from({ length: 3 }, () => Array.from({ length: n }, (_, i): Move => [`p${(i + 1) % n}`, 'check'])).flat();
+  const headsUp: Move[] = [['p0', 'call'], ['p1', 'check'], ...checkDown(2)];
+
+  it('records Omaha with four shown cards and its hand names', () => {
+    const h = deal({
+      stacks: [1000, 1000],
+      holes: ['AhAdKhKd', '2c3d4s5c'],
+      board: 'AsKs7h7c9d',
+      options: { variant: 'omaha' },
+    });
+    play(h, headsUp);
+    const store = newStore();
+    store.record(recordOf(h));
+    const { summary } = store.hand('tablaaaaaa', 1)!;
+    expect(summary.variant).toBe('omaha');
+    expect(summary.players.map((p) => p.shown.length)).toEqual([4, 4]);
+    expect(shareText(summary, null).split('\n').slice(0, 3)).toEqual([
+      'Раздача №1 · омаха 5/10',
+      'Борд: Т♠ К♠ 7♥ 7♣ 9♦',
+      'P0: Т♥ Т♦ К♥ К♦, фулл-хаус: тузы и семёрки, +10',
+    ]);
+    expect(store.achievements('p0').map((a) => a.code)).toEqual(['full_house']);
+    expect(store.rating('p0', '2026-12').allTime.map((r) => [r.id, r.net])).toEqual([
+      ['p0', 10],
+      ['p1', -10],
+    ]);
+    expect(store.stats(['p0'])[0]).toMatchObject({ hands: 1, vpip: 100, wtsd: 100, wsd: 100 });
+  });
+
+  it('records short deck under its own rules', () => {
+    const h = deal({
+      stacks: [1000, 1000],
+      holes: ['AcAd', 'KcKs'],
+      board: 'AhKdTh7s9h',
+      options: { variant: 'shortdeck' },
+    });
+    play(h, headsUp);
+    const store = newStore();
+    store.record(recordOf(h));
+    const text = shareText(store.hand('tablaaaaaa', 1)!.summary, null);
+    expect(text).toContain('шорт-дек 5/10');
+    expect(text).toContain('P0: Т♣ Т♦, тройка тузов, +10');
+    expect(store.rating('p1', '2026-12').allTime.map((r) => [r.id, r.net])).toEqual([
+      ['p0', 10],
+      ['p1', -10],
+    ]);
+  });
+
+  it('counts a bomb pot, with nobody voluntary before the flop', () => {
+    const h = deal({ stacks: [1000, 1000, 1000], options: { bomb: 20 } });
+    play(h, checkDown(3));
+    const rec = recordOf(h);
+    expect(rec).toMatchObject({ pot: 60, byFold: false, allInBoard: null });
+    expect(rec.players.map((p) => [p.vpip, p.pfr, p.sawFlop, p.showdown])).toEqual(
+      Array(3).fill([false, false, true, true]),
+    );
+    const store = newStore();
+    store.record(rec);
+    expect(store.stats(['p0', 'p1', 'p2']).map((s) => [s.hands, s.vpip, s.wtsd])).toEqual(Array(3).fill([1, 0, 100]));
+    const rating = store.rating('p0', '2026-12').allTime;
+    expect(rating.reduce((sum, r) => sum + r.net, 0)).toBe(0);
+    expect(rating[0]!.net).toBe(40);
+  });
+});

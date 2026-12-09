@@ -1,5 +1,5 @@
 import type { Card } from '../../../src/engine/cards.ts';
-import { VARIANTS, type Variant } from '../../../src/engine/variants.ts';
+import type { Variant } from '../../../src/engine/variants.ts';
 import { potTotal, type HandState, type Street } from '../hand.ts';
 import type { Rules, TableState } from '../table.ts';
 import type { TournamentConfig } from '../tournament.ts';
@@ -72,10 +72,6 @@ export interface Reveal {
 export type LedgerEntry =
   { t: 'open'; table: TableMeta } | { t: 'hand'; hand: HandRecord } | { t: 'reveal'; reveal: Reveal };
 
-const isVariant = (x: unknown): x is Variant => typeof x === 'string' && Object.hasOwn(VARIANTS, x);
-
-export const variantOf = (x: object): Variant => ('variant' in x && isVariant(x.variant) ? x.variant : 'holdem');
-
 const photoOf = (x: object | undefined): string | null =>
   x && 'photo' in x && typeof x.photo === 'string' ? x.photo : null;
 
@@ -90,7 +86,7 @@ export function tableMeta(s: TableState): TableMeta {
     creator: person(s, s.creatorId),
     createdAt: s.createdAt,
     settings: {
-      variant: variantOf(s),
+      variant: s.variant,
       smallBlind: s.smallBlind,
       bigBlind: s.bigBlind,
       helper: s.helper,
@@ -110,7 +106,7 @@ export interface Actions {
   foldedOn: Street | null;
 }
 
-const BLINDS: readonly string[] = ['sb', 'bb', 'straddle', 'post'];
+const BLINDS: readonly string[] = ['sb', 'bb', 'straddle', 'post', 'bomb'];
 const BOARD_AT: Record<Street, number> = { preflop: 0, flop: 3, turn: 4, river: 5 };
 
 /** Replays the hand's log into what the stats need, per seat. */
@@ -152,7 +148,7 @@ export function handRecord(s: TableState, h: HandState, at: number): HandRecord 
     table: tableMeta(s),
     handId: h.id,
     at,
-    variant: variantOf(h),
+    variant: h.variant,
     smallBlind: s.smallBlind,
     bigBlind: h.bigBlind,
     board: [...h.board],

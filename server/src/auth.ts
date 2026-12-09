@@ -1,6 +1,7 @@
 export interface TgUser {
   id: string;
   name: string;
+  photo?: string;
 }
 
 export interface AuthEnv {
@@ -11,6 +12,7 @@ export interface AuthEnv {
 export const MAX_AGE_S = 24 * 3600;
 const CLOCK_SKEW_S = 60;
 const NAME_MAX = 32;
+const PHOTO_RE = /^https:\/\/[^\s"'<>()\\]{1,500}$/;
 
 const enc = new TextEncoder();
 
@@ -59,7 +61,7 @@ export async function verifyInitData(
   const authDate = Number(fields.get('auth_date'));
   if (!Number.isSafeInteger(authDate) || nowSec - authDate > maxAge || authDate - nowSec > CLOCK_SKEW_S) return null;
 
-  let user: { id?: unknown; first_name?: unknown; last_name?: unknown; username?: unknown };
+  let user: { id?: unknown; first_name?: unknown; last_name?: unknown; username?: unknown; photo_url?: unknown };
   try {
     user = JSON.parse(fields.get('user') ?? '');
   } catch {
@@ -67,7 +69,8 @@ export async function verifyInitData(
   }
   if (typeof user !== 'object' || user === null || !Number.isSafeInteger(user.id)) return null;
   const id = String(user.id);
-  return { id, name: displayName(user, id) };
+  const photo = typeof user.photo_url === 'string' && PHOTO_RE.test(user.photo_url) ? user.photo_url : undefined;
+  return { id, name: displayName(user, id), ...(photo && { photo }) };
 }
 
 const DEV_TOKEN = /^dev:([A-Za-z0-9_-]{1,32}):(.{1,64})$/;

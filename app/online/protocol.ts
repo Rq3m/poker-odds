@@ -1,3 +1,5 @@
+import type { Variant } from '../../src/engine/variants.ts';
+
 /** Wire types of the game server, as in server/PROTOCOL.md. Cards are codes like `Ah`, `Tc`. */
 
 export type Street = 'preflop' | 'flop' | 'turn' | 'river';
@@ -6,6 +8,8 @@ export type ActionKind = 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin';
 export interface SeatView {
   userId: string;
   name: string;
+  /** Telegram profile photo, null when there is none. */
+  photo: string | null;
   chips: number;
   online: boolean;
   sittingOut: boolean;
@@ -26,7 +30,7 @@ export interface MemberView {
 export interface LoggedAction {
   seat: number;
   street: Street;
-  action: ActionKind | 'sb' | 'bb';
+  action: ActionKind | 'sb' | 'bb' | 'bomb';
   to: number;
   auto?: true;
 }
@@ -37,6 +41,8 @@ export interface HandView {
   button: number;
   sbSeat: number;
   bbSeat: number;
+  /** Bomb pot: what each player put in before the flop. */
+  bomb?: number | null;
   board: string[];
   pot: number;
   currentBet: number;
@@ -83,8 +89,20 @@ export interface Issued {
   at: number;
 }
 
+export interface BombView {
+  every: number | null;
+  blinds: number;
+  marked: boolean;
+  /** Hands before the next bomb pot, 0 = the next one; null when none is coming. */
+  handsLeft: number | null;
+}
+
 export interface TableView {
   id: string;
+  mode?: 'cash' | 'tournament';
+  variant?: Variant;
+  limit?: 'no-limit' | 'pot-limit';
+  bomb?: BombView;
   creatorId: string;
   smallBlind: number;
   bigBlind: number;
@@ -101,6 +119,7 @@ export interface TableView {
 
 export interface TableInfo {
   id: string;
+  variant?: Variant;
   smallBlind: number;
   bigBlind: number;
   seated: number;
@@ -125,7 +144,8 @@ export type ClientFrame =
   | { t: 'pause' }
   | { t: 'issue'; userId: string; amount: number }
   | { t: 'blinds'; small: number; big: number }
-  | { t: 'helper'; on: boolean };
+  | { t: 'helper'; on: boolean }
+  | { t: 'bomb'; next?: boolean; every?: number | null; blinds?: number };
 
 export const MAX_SEATS = 9;
 export const TURN_MS = 30_000;

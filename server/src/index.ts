@@ -3,7 +3,7 @@ import { GameError } from './errors.ts';
 import { CORS, fail, json } from './http.ts';
 import { memory } from './memory/routes.ts';
 import { CryptoRandom, isTableId, randomId } from './random.ts';
-import { validBlinds } from './table.ts';
+import { isVariant, validBlinds } from './table.ts';
 import { parseTournament, type TournamentConfig } from './tournament.ts';
 import type { Env } from './table-room.ts';
 
@@ -15,12 +15,14 @@ async function createTable(request: Request, env: Env): Promise<Response> {
   const user = auth.startsWith('tma ') ? await authenticate(auth.slice(4), env, Date.now()) : null;
   if (!user) return fail('unauthorized', 401);
 
-  let body: { smallBlind?: unknown; bigBlind?: unknown; tournament?: unknown };
+  let body: { variant?: unknown; smallBlind?: unknown; bigBlind?: unknown; tournament?: unknown };
   try {
     body = await request.json();
   } catch {
     return fail('bad_message', 400);
   }
+  const variant = body?.variant ?? 'holdem';
+  if (!isVariant(variant)) return fail('bad_variant', 400);
   let tournament: TournamentConfig | undefined;
   if (body?.tournament !== undefined) {
     try {
@@ -39,6 +41,7 @@ async function createTable(request: Request, env: Env): Promise<Response> {
     id,
     creatorId: user.id,
     creatorName: user.name,
+    variant,
     smallBlind: smallBlind as number,
     bigBlind: bigBlind as number,
     tournament,

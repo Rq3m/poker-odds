@@ -878,7 +878,7 @@ const trainer = mountTrainer({ root: $('pane-trainer'), card: face, chip, haptic
 
 function syncBackButton(): void {
   if (!tgAtLeast('6.1')) return;
-  if (online?.isOpen() || picking || insightKind || allinFor || !historyEl.hidden) tg!.BackButton?.show();
+  if (online?.isOpen() ? online.hasBack() : picking || insightKind || allinFor || !historyEl.hidden) tg!.BackButton?.show();
   else tg!.BackButton?.hide();
 }
 
@@ -1410,10 +1410,19 @@ if (tgAtLeast('6.1')) {
 
 /* ---------- online play ---------- */
 
+let calcSeen = false;
+
+function openCalc(): void {
+  online?.hide();
+  if (calcSeen) return;
+  calcSeen = true;
+  openPicker(nextEmpty());
+}
+
 async function openOnline(tableId: string | null = null): Promise<void> {
   if (!online) {
     const { mountOnline } = await import('./online/view.ts');
-    online ??= mountOnline({ root: $('online'), haptic, read, write, changed: syncBackButton });
+    online ??= mountOnline({ root: $('online'), haptic, read, write, changed: syncBackButton, toCalc: openCalc });
   }
   online.open(tableId);
 }
@@ -1433,6 +1442,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 renderSound();
 render();
 recalc();
-openPicker(nextEmpty());
-const invitedTo = startTable();
-if (invitedTo) void openOnline(invitedTo);
+void openOnline(startTable());

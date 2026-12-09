@@ -5,6 +5,7 @@ import {
   makeQuestion,
   nextCardEquities,
   rangesFor,
+  variantEquity,
   villainHands,
   type Analysis,
   type Card,
@@ -12,8 +13,10 @@ import {
   type NextCardResult,
   type Query,
   type TrainerQuestion,
+  type Variant,
   type VillainHands,
 } from '../src/engine/index.ts';
+import { showdownOdds, variantOdds } from './online/odds.ts';
 
 export interface Versus {
   hero: Card[];
@@ -27,7 +30,9 @@ export type Request =
   | { id: number; kind: 'versus'; spot: Versus }
   | { id: number; kind: 'next'; query: Query }
   | { id: number; kind: 'villain'; query: Query }
-  | { id: number; kind: 'train'; seed: number };
+  | { id: number; kind: 'train'; seed: number }
+  | { id: number; kind: 'odds'; hands: Card[][]; boards: Card[][]; variant?: Variant }
+  | { id: number; kind: 'variant'; variant: Variant; hero: Card[]; board: Card[]; opponents: number };
 
 export type Response =
   | { id: number; kind: 'random'; analysis: Analysis; ms: number }
@@ -35,6 +40,8 @@ export type Response =
   | { id: number; kind: 'next'; grid: NextCardResult; ms: number }
   | { id: number; kind: 'villain'; villain: VillainHands; ms: number }
   | { id: number; kind: 'train'; question: TrainerQuestion; ms: number }
+  | { id: number; kind: 'odds'; odds: number[][]; ms: number }
+  | { id: number; kind: 'variant'; equity: number; ms: number }
   | { id: number; kind: 'error'; message: string; ms: number };
 
 const spotOf = (q: Query) => {
@@ -57,6 +64,16 @@ function answer(request: Request): Response {
       return { id, kind: 'villain', villain: villainHands(spotOf(request.query)), ms: 0 };
     case 'train':
       return { id, kind: 'train', question: makeQuestion(request.seed), ms: 0 };
+    case 'odds': {
+      const { variant = 'holdem', hands, boards } = request;
+      const odds = boards.map((b) => (variant === 'holdem' ? showdownOdds(hands, b) : variantOdds(variant, hands, b)));
+      return { id, kind: 'odds', odds, ms: 0 };
+    }
+    case 'variant': {
+      const { variant, hero, board, opponents } = request;
+      const { equity } = variantEquity(variant, { hero, board, randomOpponents: opponents }, { iterations: 40_000 });
+      return { id, kind: 'variant', equity, ms: 0 };
+    }
   }
 }
 

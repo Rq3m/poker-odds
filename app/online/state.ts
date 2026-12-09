@@ -160,6 +160,10 @@ export interface RaiseOptions {
   max: number;
   /** «Ставка» when nobody has bet on this street, else «Рейз до». */
   bet: boolean;
+  /** The top of the range is the whole stack; at pot limit it may be only the pot. */
+  allIn: boolean;
+  /** What the top of the range is called: «Олл-ин», or «Пот» when the pot caps it. */
+  top: string;
   presets: RaisePreset[];
   step: number;
 }
@@ -171,16 +175,21 @@ export function raiseOptions(t: TableView): RaiseOptions | null {
   const step = t.smallBlind;
   const clamp = (x: number) => snapRaise(x, { min: l.minRaiseTo, max: l.maxRaiseTo, step });
   const base = h.pot + l.toCall;
+  const me = t.you.seat !== null ? t.seats[t.you.seat] : null;
+  const allIn = t.limit !== 'pot-limit' || !me || l.maxRaiseTo >= me.chips + me.bet;
+  const top = allIn ? 'Олл-ин' : 'Пот';
   const presets: RaisePreset[] = [];
-  for (const [label, raw] of [['½ банка', h.currentBet + base / 2], ['банк', h.currentBet + base]] as const) {
+  for (const [label, raw] of [['½ банка', h.currentBet + base / 2], ['Банк', h.currentBet + base]] as const) {
     const to = clamp(raw);
     if (to < l.maxRaiseTo && !presets.some((p) => p.to === to)) presets.push({ label, to });
   }
-  presets.push({ label: 'ва-банк', to: l.maxRaiseTo });
+  presets.push({ label: top, to: l.maxRaiseTo });
   return {
     min: l.minRaiseTo,
     max: l.maxRaiseTo,
     bet: h.currentBet === 0,
+    allIn,
+    top,
     presets,
     step,
   };
@@ -201,12 +210,12 @@ export type Move =
 export function passiveMove(l: Legal, stack: number): Move {
   if (l.canCheck) return { action: 'check', label: 'Чек' };
   const allIn = l.toCall >= stack;
-  return { action: 'call', label: allIn ? 'Колл ва-банк' : 'Колл', amount: l.toCall, allIn };
+  return { action: 'call', label: allIn ? 'Колл олл-ин' : 'Колл', amount: l.toCall, allIn };
 }
 
 /** The frame for a raise to `to`: an all-in when it is everything the player has. */
-export const raiseFrame = (o: RaiseOptions, to: number) =>
-  to >= o.max ? ({ t: 'act', action: 'allin' } as const) : ({ t: 'act', action: 'raise', amount: to } as const);
+export const raiseFrame = (o: Pick<RaiseOptions, 'max' | 'allIn'>, to: number) =>
+  to >= o.max && o.allIn ? ({ t: 'act', action: 'allin' } as const) : ({ t: 'act', action: 'raise', amount: Math.min(to, o.max) } as const);
 
 export interface ResultLine {
   amount: number;
@@ -269,6 +278,7 @@ const ERRORS: Record<string, string> = {
   in_hand: 'Игрок в раздаче, фишки можно выдать после неё',
   bad_blinds: 'Малый блайнд не больше большого, от 1 до 1 000 000',
   bad_value: 'Неверное значение',
+  bad_variant: 'Такой игры нет',
 };
 
 export const errorText = (code: string): string => ERRORS[code] ?? 'Что-то пошло не так, попробуй ещё раз';

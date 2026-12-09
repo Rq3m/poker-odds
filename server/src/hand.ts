@@ -1,5 +1,5 @@
 import type { Card } from '../../src/engine/cards.ts';
-import { evaluate } from '../../src/engine/evaluator.ts';
+import { evaluateHand, VARIANTS, type Variant } from '../../src/engine/variants.ts';
 import { GameError } from './errors.ts';
 
 export const TURN_MS = 30_000;
@@ -7,7 +7,7 @@ export const VOTE_MS = 10_000;
 
 export type Street = 'preflop' | 'flop' | 'turn' | 'river';
 export type ActionKind = 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin';
-export type Blind = 'sb' | 'bb' | 'straddle' | 'post';
+export type Blind = 'sb' | 'bb' | 'straddle' | 'post' | 'bomb';
 
 export interface Seated {
   userId: string;
@@ -59,7 +59,9 @@ export interface HandResult {
 }
 
 export interface HandOptions {
+  variant?: Variant;
   ante?: number;
+  bomb?: number;
   straddle?: readonly string[];
   posting?: readonly string[];
   offerTwice?: boolean;
@@ -67,6 +69,9 @@ export interface HandOptions {
 
 export interface HandState {
   id: number;
+  variant: Variant;
+  potLimit: boolean;
+  bomb: number | null;
   button: number;
   sbSeat: number;
   bbSeat: number;
@@ -111,8 +116,11 @@ export function startHand(
   now: number,
   o: HandOptions = {},
 ): HandState {
+  const variant = o.variant ?? 'holdem';
   const ante = o.ante ?? 0;
+  const bomb = o.bomb ?? 0;
   const n = seated.length;
+  const k = VARIANTS[variant].holeCards;
   if (n < 2) throw new GameError('not_enough_players');
   const players: HandPlayer[] = seated.map((s, i) => ({
     userId: s.userId,
@@ -125,7 +133,7 @@ export function startHand(
     allIn: false,
     acted: false,
     actedAt: 0,
-    hole: [deck[i]!, deck[i + n]!],
+    hole: Array.from({ length: k }, (_, j) => deck[i + j * n]!),
   }));
   const buttonIdx = players.findIndex((p) => p.seat === buttonSeat);
   if (buttonIdx < 0) throw new GameError('bad_button');
@@ -133,6 +141,9 @@ export function startHand(
   const bbIdx = (sbIdx + 1) % n;
   const h: HandState = {
     id,
+    variant,
+    potLimit: variant === 'omaha',
+    bomb: bomb || null,
     button: buttonSeat,
     sbSeat: players[sbIdx]!.seat,
     bbSeat: players[bbIdx]!.seat,
@@ -141,8 +152,8 @@ export function startHand(
     ante,
     players,
     board: [],
-    rest: deck.slice(2 * n, 2 * n + 5),
-    spare: deck.slice(2 * n + 5, 2 * n + 10),
+    rest: deck.slice(k * n, k * n + 5),
+    spare: deck.slice(k * n + 5, k * n + 10),
     street: 'preflop',
     currentBet: bigBlind,
     lastRaise: bigBlind,
@@ -163,6 +174,15 @@ export function startHand(
       p.committed += x;
       if (p.stack === 0) p.allIn = true;
     }
+  }
+  if (bomb > 0) {
+    for (let i = 0; i < n; i++) blind(h, i, bomb, 'bomb');
+    for (const p of players) p.bet = 0;
+    h.currentBet = 0;
+    h.street = 'flop';
+    h.board.push(...h.rest.splice(0, 3));
+    moveOn(h, buttonIdx, now);
+    return h;
   }
   blind(h, sbIdx, smallBlind, 'sb');
   blind(h, bbIdx, bigBlind, 'bb');
@@ -212,7 +232,8 @@ export function needsAction(h: HandState, i: number): boolean {
 export function legal(h: HandState, i: number): Legal {
   const p = h.players[i]!;
   const owed = h.currentBet - p.bet;
-  const maxRaiseTo = p.bet + p.stack;
+  const allIn = p.bet + p.stack;
+  const maxRaiseTo = h.potLimit ? Math.min(allIn, h.currentBet + potTotal(h) + owed) : allIn;
   const reopened = !p.acted || h.currentBet - p.actedAt >= h.lastRaise;
   return {
     canCheck: owed <= 0,
@@ -264,8 +285,8 @@ export function act(h: HandState, userId: string, kind: ActionKind, amount: numb
       logged = before === 0 ? 'bet' : 'raise';
       break;
     case 'allin':
-      if (l.maxRaiseTo <= h.currentBet) put(p, p.stack);
-      else raiseTo(l.maxRaiseTo);
+      if (p.bet + p.stack <= h.currentBet) put(p, p.stack);
+      else raiseTo(p.bet + p.stack);
       break;
   }
   p.acted = true;
@@ -433,7 +454,7 @@ function showdown(h: HandState, boards: Card[][]): void {
   const live = order.filter(isLive);
   const runs: Run[] = boards.map((board) => ({
     board,
-    values: Object.fromEntries(live.map((p) => [p.userId, evaluate([...p.hole, ...board])])),
+    values: Object.fromEntries(live.map((p) => [p.userId, evaluateHand(h.variant, p.hole, board)])),
     pots: [],
   }));
   const won: Record<string, number> = {};

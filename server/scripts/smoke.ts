@@ -218,6 +218,7 @@ check(
 );
 
 rh.send({ t: 'pause' });
+for (const p of [rh, ra]) rh.send({ t: 'issue', userId: p.id, amount: 1000 });
 rh.send({ t: 'start' });
 await rs.until((m) => m.t === 'state' && m.table.hand && m.table.hand.id === 2);
 rh.send({ t: 'pause' });
@@ -236,6 +237,59 @@ check(log.lines.some((l: any) => l.text === 'Всем привет'), 'a reconne
 for (const p of [rh, ra, back]) p.ws.close();
 console.log(`rules table ${rid}: all good`);
 
+const create = (body: object) =>
+  fetch(`${base}/tables`, {
+    method: 'POST',
+    headers: { Authorization: 'tma dev:1:Host', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+const badVariant = await create({ variant: 'razz' });
+check(badVariant.status === 400 && ((await badVariant.json()) as any).error === 'bad_variant', 'an unknown variant is refused');
+
+const oid = ((await (await create({ variant: 'omaha', smallBlind: 5, bigBlind: 10 })).json()) as { id: string }).id;
+const oInfo = (await (await fetch(`${base}/tables/${oid}`)).json()) as { variant: string };
+check(oInfo.variant === 'omaha', 'Omaha table info');
+const [oh, oa] = ['1', '2'].map((n) => new Player(n, oid)) as [Player, Player];
+for (const [seat, p] of [oh, oa].entries()) {
+  await p.open();
+  p.send({ t: 'sit', seat });
+  oh.send({ t: 'issue', userId: p.id, amount: 1000 });
+}
+oh.send({ t: 'bomb', next: true });
+await oa.until((m) => m.t === 'state' && m.table.bomb.marked);
+oh.send({ t: 'start' });
+const bombed = (await oa.until((m) => m.t === 'state' && m.table.hand)).table;
+check(bombed.limit === 'pot-limit' && bombed.you.hole.length === 4, 'Omaha deals four hole cards, pot limit');
+check(bombed.hand.bomb === 20 && bombed.hand.street === 'flop' && bombed.hand.board.length === 3, 'bomb pot opens on the flop');
+const oFirst = [oh, oa].find((p) => p.state.you.legal)!;
+check(oFirst.state.you.legal.maxRaiseTo === 40, 'the first bet is capped at the pot');
+check((await errorFrom(oFirst, { t: 'act', action: 'bet', amount: 41 })) === 'amount_too_big', 'a bet over the pot is refused');
+for (let i = 0; i < 50 && !oa.state.lastHand; i++) {
+  const p = [oh, oa].find((q) => q.state.you.legal);
+  if (p) p.send({ t: 'act', action: p.state.you.legal.canCheck ? 'check' : 'call' });
+  await sleep(50);
+}
+const oLast = oa.state.lastHand;
+check(oLast && Object.values(oLast.shown as Record<string, { cards: string[] }>).every((x) => x.cards.length === 4), 'Omaha showdown shows four cards');
+check(Object.values(oLast.delta as Record<string, number>).reduce((x, y) => x + y, 0) === 0, 'Omaha chips conserved');
+for (const p of [oh, oa]) p.ws.close();
+console.log(`Omaha table ${oid}: all good`);
+
+const sid = ((await (await create({ variant: 'shortdeck', smallBlind: 5, bigBlind: 10 })).json()) as { id: string }).id;
+const [sh, sa] = ['1', '2'].map((n) => new Player(n, sid)) as [Player, Player];
+for (const [seat, p] of [sh, sa].entries()) {
+  await p.open();
+  p.send({ t: 'sit', seat });
+  sh.send({ t: 'issue', userId: p.id, amount: 1000 });
+}
+sh.send({ t: 'start' });
+const sState = (await sa.until((m) => m.t === 'state' && m.table.you.hole)).table;
+check(sState.variant === 'shortdeck' && sState.limit === 'no-limit', 'short deck table, no limit');
+check(sState.you.hole.every((c: string) => !'2345'.includes(c[0]!)), 'short deck deals six to ace');
+check(sState.hand.bomb === null && sState.hand.actions.map((x: any) => x.action).join() === 'sb,bb', 'short deck keeps the blinds');
+for (const p of [sh, sa]) p.ws.close();
+console.log(`short deck table ${sid}: all good`);
+
 const asUser = (n: string, name = `Player${n}`) => ({ Authorization: `tma dev:${n}:${name}`, 'Content-Type': 'application/json' });
 const memory = async (path: string, user = '2', init: RequestInit = {}) => {
   const res = await fetch(`${base}/memory${path}`, { ...init, headers: asUser(user) });
@@ -243,11 +297,13 @@ const memory = async (path: string, user = '2', init: RequestInit = {}) => {
 };
 check((await fetch(`${base}/memory/tables`)).status === 401, 'memory needs initData');
 let mine: any[] = [];
-for (let i = 0; i < 40 && !mine.some((t) => t.id === id && t.hands >= 1); i++) {
+for (let i = 0; i < 40 && ![id, oid].every((tid) => mine.some((t) => t.id === tid && t.hands >= 1)); i++) {
   mine = (await memory('/tables')).body.tables;
   await sleep(100);
 }
 check(mine.some((t) => t.id === id && t.players.length === 3), 'the ledger lists a played table with its players');
+check(mine.some((t) => t.id === oid && t.variant === 'omaha' && t.hands >= 1), 'an Omaha bomb pot is recorded');
+check((await memory(`/tables/${oid}/hands/1/share`)).body.text.startsWith('Раздача №1 · омаха 5/10'), 'Omaha share text');
 const stats = (await memory('/stats?users=1,2,3')).body.players;
 check(stats.every((p: any) => p.hands >= 1 && p.vpip !== null), 'stats for everyone at the table');
 const rating = (await memory('/rating')).body;
