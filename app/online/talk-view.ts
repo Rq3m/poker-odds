@@ -345,7 +345,7 @@ export function mountTalk(kit: Kit): TalkUi {
       return `<section class="sheet osheet otalk" role="dialog" aria-modal="true" aria-labelledby="talk-title">
         ${head('talk-title', 'Что бросить?', `Цель — ${esc(who.name)}. Долетит до места и забрызгает`)}
         <div class="items">${items}</div>
-        <div class="arow"><button class="link" type="button" data-do="t-untarget">Реакции и фразы</button><span></span></div>
+        <div class="arow"><button class="link" type="button" data-do="t-untarget">Реакции и фразы</button><button class="link" type="button" data-do="m-player" data-user="${esc(who.userId)}">Статистика</button></div>
         <p class="note slow" data-talk-wait aria-live="polite"></p>
       </section>`;
     }

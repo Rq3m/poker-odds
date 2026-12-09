@@ -234,12 +234,14 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
       const s = t.seats[seat];
       const sit = q<HTMLButtonElement>('.sit', node);
       if (!s) {
+        delete node.dataset.user;
         classes(node, `seat empty${seatedMe ? ' quiet' : ''}`);
         sit.dataset.seat = String(seat);
         sit.setAttribute('aria-label', `Сесть на место ${seat + 1}`);
         sit.tabIndex = seatedMe ? -1 : 0;
         return;
       }
+      node.dataset.user = s.userId;
       const me = seat === t.you.seat;
       const shownCards = (staged ? staged.hands.get(seat) : undefined) ?? (result || staged ? lastHand?.shown[s.userId]?.cards : undefined);
       const won = result && lastHand!.pots.some((p) => p.winners.includes(s.userId));
