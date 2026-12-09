@@ -499,7 +499,7 @@ export function mountMemory(d: MemoryDeps): Memory {
           .map((e) => `<li title="${esc(e.description)}">${medal(e.code, true)}<span>${esc(e.title)}</span></li>`)
           .join('')}</ul></div>`
       : '';
-    return `<section class="sheet osheet tall msheet mplayer" role="dialog" aria-modal="true" aria-labelledby="player-title">
+    return `<section class="sheet osheet tall msheet mplayer" data-key="player-${esc(p.id)}" role="dialog" aria-modal="true" aria-labelledby="player-title">
       <i class="grab"></i>
       <div class="shh">${lead}
         <span class="ava mhero">${avatar(p.id, p.name, p.photo)}</span>

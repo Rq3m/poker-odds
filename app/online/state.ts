@@ -270,8 +270,13 @@ export function statusLine(t: TableView, now: number, skew: number): string {
   if (!t.running && t.lastHand) return 'Пауза';
   if (!t.running) return t.you.isCreator ? 'Выдай фишки и начни игру' : 'Ждём, когда создатель начнёт игру';
   if (t.nextHandAt !== null && readyPlayers(t) >= 2) {
-    const s = Math.max(1, Math.ceil((t.nextHandAt + skew - now) / 1000));
-    return `Новая раздача через ${s} с`;
+    const secs = (at: number) => Math.max(1, Math.ceil((at + skew - now) / 1000));
+    const waiting = t.lastHand?.deciding ?? [];
+    if (now < t.nextHandAt + skew || !waiting.length || !t.waitUntil) return `Новая раздача через ${secs(t.nextHandAt)} с`;
+    const left = secs(t.waitUntil);
+    if (waiting.includes(t.you.userId)) return `Ждём твоего решения · ${left} с`;
+    if (waiting.length === 1) return `Ждём, покажет ли ${nameOf(t, waiting[0]!)} карты · ${left} с`;
+    return `Ждём, покажут ли карты · ${left} с`;
   }
   return 'Нужны двое с фишками за столом';
 }

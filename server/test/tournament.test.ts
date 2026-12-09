@@ -3,7 +3,7 @@ import type { Card } from '../../src/engine/cards.ts';
 import { act, legal, potTotal, startHand, TURN_MS, type ActionKind } from '../src/hand.ts';
 import type { Random } from '../src/random.ts';
 import { Room, type Peer } from '../src/room.ts';
-import { createTable, HAND_PAUSE_MS, Table, type TableState } from '../src/table.ts';
+import { createTable, HAND_PAUSE_MS, HAND_WAIT_MS, Table, type TableState } from '../src/table.ts';
 import { parseTournament, placesFor, presetLevels, roundChips, type TournamentConfig } from '../src/tournament.ts';
 import type { TableView } from '../src/view.ts';
 import { deckFor, seeded, seats } from './helpers.ts';
@@ -192,6 +192,22 @@ describe('registration and start', () => {
     expect(t.tournament!.level).toBe(2);
     t.join('f', 'F');
     expect(() => t.sit('f', 6, 0)).toThrow('registration_closed');
+  });
+});
+
+describe('between tournament hands', () => {
+  it('the same pause as at a cash table: 10 s, longer only while a player may still show, at most 15 s', () => {
+    const t = makeTournament(['c', 'a'], config({ levelHands: undefined, levelMinutes: 10 }));
+    const online = new Set(['c', 'a']);
+    t.start(CREATOR, 0);
+    t.act(toAct(t), 'fold', undefined, 1000);
+    expect(t.state.nextHandAt).toBe(1000 + HAND_PAUSE_MS);
+    expect(t.state.lastHand!.deciding).toHaveLength(1);
+    t.tick(1000 + HAND_PAUSE_MS, online);
+    expect(t.state.hand).toBeNull();
+    expect(t.tournament!.levelEndsAt).toBe(600_000);
+    t.tick(1000 + HAND_WAIT_MS, online);
+    expect(hand(t).id).toBe(2);
   });
 });
 

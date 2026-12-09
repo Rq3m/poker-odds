@@ -199,6 +199,19 @@ describe('table reading', () => {
     broke.seats[2] = { ...broke.seats[2]!, sittingOut: true };
     expect(statusLine(broke, 0, 0)).toBe('Нужны двое с фишками за столом');
   });
+
+  it('between hands: counts down 10 s, then who the table is waiting for and how long at most', () => {
+    const last = { id: 1, board: [], byFold: true, pots: [], delta: {}, shown: {}, runs: null };
+    const at = (deciding: string[] | undefined, now: number) =>
+      statusLine(table({ hand: null, nextHandAt: 10_000, waitUntil: deciding?.length ? 15_000 : null, lastHand: { ...last, deciding } }), now, 0);
+    expect(at(['2'], 1_000)).toBe('Новая раздача через 9 с');
+    expect(at(['2'], 10_000)).toBe('Ждём, покажет ли P2 карты · 5 с');
+    expect(at(['2'], 13_200)).toBe('Ждём, покажет ли P2 карты · 2 с');
+    expect(at(['1'], 10_000)).toBe('Ждём твоего решения · 5 с');
+    expect(at(['2', '3'], 11_000)).toBe('Ждём, покажут ли карты · 4 с');
+    expect(at([], 10_500)).toBe('Новая раздача через 1 с');
+    expect(at(undefined, 10_500)).toBe('Новая раздача через 1 с');
+  });
 });
 
 describe('pots', () => {

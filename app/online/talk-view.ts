@@ -1,4 +1,5 @@
 import { avatar, esc } from './draw.ts';
+import { morph } from './patch.ts';
 import type { ChatLine, TableView, TalkFrame } from './protocol.ts';
 import type { Kit } from './rules-view.ts';
 import { screenOrder } from './state.ts';
@@ -317,7 +318,7 @@ export function mountTalk(kit: Kit): TalkUi {
 
   function patchLog(): void {
     const log = kit.root.querySelector<HTMLElement>('[data-chat-log]');
-    if (log && last) log.innerHTML = logHtml(last);
+    if (log && last) morph(log, logHtml(last));
   }
 
   function chatView(t: TableView): string {

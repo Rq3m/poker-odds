@@ -4,6 +4,7 @@ import { Recorder } from '../src/memory/recorder.ts';
 import type { LedgerEntry } from '../src/memory/record.ts';
 import { shareText } from '../src/memory/share.ts';
 import type { LedgerStore } from '../src/memory/store.ts';
+import { HAND_WAIT_MS } from '../src/table.ts';
 import { Harness, idToAct, seatAll } from './harness.ts';
 import { deckFor, stacked } from './helpers.ts';
 import { newStore } from './memory.ts';
@@ -125,7 +126,7 @@ describe('a failing ledger', () => {
     expect(() => recorder.collect(h.room.table, h.now)).not.toThrow();
     await expect(Promise.all(jobs)).resolves.toBeDefined();
     expect(warn).toHaveBeenCalledWith('ledger: hand not saved', expect.any(Error));
-    h.tick(h.now + 10_000);
+    h.tick(h.now + HAND_WAIT_MS);
     expect(h.room.state.hand?.id).toBe(2);
   });
 
@@ -134,7 +135,7 @@ describe('a failing ledger', () => {
     h.send('c', { t: 'start' });
     finishHand(h);
     recorder.collect(h.room.table, h.now);
-    h.tick(h.now + 10_000);
+    h.tick(h.now + HAND_WAIT_MS);
     finishHand(h);
     recorder.collect(h.room.table, h.now);
     expect(h.room.state.lastHand!.id).toBe(2);
@@ -151,7 +152,7 @@ describe('a failing ledger', () => {
     h.send('c', { t: 'start' });
     finishHand(h);
     recorder.collect(h.room.table, h.now);
-    h.tick(h.now + 10_000);
+    h.tick(h.now + HAND_WAIT_MS);
     finishHand(h);
     recorder.collect(h.room.table, h.now);
     await Promise.all(jobs);

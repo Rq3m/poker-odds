@@ -5,6 +5,7 @@ import {
   BANK_REFILL_MS,
   createTable,
   HAND_PAUSE_MS,
+  HAND_WAIT_MS,
   restore,
   Table,
   TIME_BANK_MS,
@@ -152,7 +153,7 @@ describe('show or muck', () => {
     const last = t.state.lastHand!;
     expect(Object.keys(last.shown).sort()).toEqual(['a', 'b']);
     expect(viewFor(t.state, 'x', new Set()).lastHand!.shown.b).toEqual({ cards: ['Ad', 'As'], category: 1 });
-    t.show('c', [0, 1]);
+    t.show('c', [0, 1], 0);
     expect(viewFor(t.state, 'x', new Set()).lastHand!.shown.c).toEqual({ cards: ['Qd', 'Qs'], category: 1 });
   });
 });
@@ -381,7 +382,7 @@ describe('time bank', () => {
     expect(hand(t).bankFrom).toBeNull();
     expect(hand(t).deadline).toBe(TURN_MS + 20_000 + TURN_MS);
     finish(t, TURN_MS + 20_000);
-    t.tick(TURN_MS + 20_000 + HAND_PAUSE_MS, online);
+    t.tick(TURN_MS + 20_000 + HAND_WAIT_MS, online);
     expect(t.state.members.c!.bank).toBe(TIME_BANK_MS - 20_000 + BANK_REFILL_MS);
     expect(viewFor(t.state, 'a', online).seats[0]!.timeBank).toBe(TIME_BANK_MS - 20_000 + BANK_REFILL_MS);
   });
@@ -528,5 +529,135 @@ describe('tables saved by the previous server', () => {
     back.act(toAct(back), 'call', undefined, 0);
     expect(back.state.lastHand!.runs).toBeNull();
     expect(viewFor(back.state, 'c', new Set()).lastHand!.board).toHaveLength(5);
+  });
+});
+
+describe('the pause between hands', () => {
+  const showdown = () => {
+    const t = makeTable(['c', 'a', 'b'], 1000, stacked(deckFor(['QdQs', 'JdJs', 'AdAs'], 'Kc9d6h3s2c')));
+    t.start(CREATOR, 0);
+    finish(t, 1000, 'call');
+    return t;
+  };
+  const everyone = new Set(['c', 'a', 'b']);
+
+  it('is 10 s, and up to 15 s while someone may still show or muck', () => {
+    expect(HAND_PAUSE_MS).toBe(10_000);
+    expect(HAND_WAIT_MS).toBe(15_000);
+    const t = showdown();
+    expect(t.state.nextHandAt).toBe(11_000);
+    expect(t.state.waitUntil).toBe(16_000);
+    expect(t.nextWake(1000)).toBe(11_000);
+  });
+
+  it('waits past 10 s for a loser who mucked at showdown, but not for the players who showed', () => {
+    const t = showdown();
+    expect(t.state.lastHand!.deciding).toEqual(['c']);
+    t.tick(11_000, everyone);
+    expect(t.state.hand).toBeNull();
+    expect(t.nextWake(11_000)).toBe(16_000);
+    t.tick(15_999, everyone);
+    expect(t.state.hand).toBeNull();
+    t.tick(16_000, everyone);
+    expect(t.state.hand!.id).toBe(2);
+    expect(t.state.waitUntil).toBeNull();
+  });
+
+  it('deals as soon as the last one decides after 10 s, with muck or show', () => {
+    const t = showdown();
+    t.tick(11_000, everyone);
+    t.muck('c', 12_500, everyone);
+    expect(t.state.hand!.id).toBe(2);
+
+    const u = showdown();
+    u.tick(11_000, everyone);
+    u.show('c', [1], 13_000, everyone);
+    expect(u.state.hand!.id).toBe(2);
+  });
+
+  it('a choice made early does not shorten the 10 s', () => {
+    const t = showdown();
+    t.muck('c', 2000, everyone);
+    expect(t.state.lastHand!.deciding).toEqual([]);
+    expect(t.state.hand).toBeNull();
+    t.tick(10_999, everyone);
+    expect(t.state.hand).toBeNull();
+    t.tick(11_000, everyone);
+    expect(t.state.hand!.id).toBe(2);
+  });
+
+  it('waits for the winner of an uncontested pot, not for those who folded', () => {
+    const t = makeTable(['c', 'a', 'b']);
+    t.start(CREATOR, 0);
+    t.act(toAct(t), 'fold', undefined, 0);
+    t.act(toAct(t), 'fold', undefined, 0);
+    const winner = t.state.lastHand!.pots[0]!.winners[0]!;
+    expect(t.state.lastHand!.deciding).toEqual([winner]);
+    t.tick(HAND_PAUSE_MS, everyone);
+    expect(t.state.hand).toBeNull();
+    t.muck(winner, HAND_PAUSE_MS + 1, everyone);
+    expect(t.state.hand!.id).toBe(2);
+  });
+
+  it('does not wait for a player who is not connected', () => {
+    const t = showdown();
+    t.tick(11_000, new Set(['a', 'b']));
+    expect(t.state.hand!.id).toBe(2);
+  });
+
+  it('nobody decides after an all-in showdown: every hand is face up', () => {
+    const t = makeTable(['c', 'a'], 1000, stacked(deckFor(['QdQs', 'AdAs'], 'Kc9d6h3s2c')));
+    t.setRules(CREATOR, { runItTwice: false });
+    t.start(CREATOR, 0);
+    t.act(toAct(t), 'allin', undefined, 0);
+    t.act(toAct(t), 'call', undefined, 0);
+    expect(Object.keys(t.state.lastHand!.shown).sort()).toEqual(['a', 'c']);
+    expect(t.state.lastHand!.deciding).toEqual([]);
+  });
+
+  it('muck needs a last hand the player was dealt into and changes nothing for others', () => {
+    const t = makeTable(['c', 'a', 'b']);
+    t.join('s', 'S');
+    expect(() => t.muck('c', 0)).toThrow('no_hand');
+    t.start(CREATOR, 0);
+    finish(t);
+    expect(() => t.muck('s', 0)).toThrow('not_in_hand');
+    const before = [...t.state.lastHand!.deciding];
+    const folded = t.state.lastHand!.folded[0]!;
+    t.muck(folded, 0);
+    expect(t.state.lastHand!.deciding).toEqual(before);
+  });
+
+  it('the view tells who is still deciding, among those online, and until when', () => {
+    const t = showdown();
+    t.tick(11_000, everyone);
+    const v = viewFor(t.state, 'a', everyone);
+    expect(v.nextHandAt).toBe(11_000);
+    expect(v.waitUntil).toBe(16_000);
+    expect(v.lastHand!.deciding).toEqual(['c']);
+    const away = viewFor(t.state, 'a', new Set(['a', 'b']));
+    expect(away.lastHand!.deciding).toEqual([]);
+    expect(away.waitUntil).toBeNull();
+  });
+
+  it('over the socket: muck is a frame, and the wait ends with it', () => {
+    const h = new Harness();
+    h.connect('c');
+    h.connect('a');
+    seatAll(h, ['c', 'a']);
+    h.send('c', { t: 'start' });
+    h.send(idToAct(h), { t: 'act', action: 'fold' });
+    const winner = h.room.state.lastHand!.pots[0]!.winners[0]!;
+    h.tick(h.now + HAND_PAUSE_MS);
+    expect(h.room.state.hand).toBeNull();
+    expect(h.send(winner, { t: 'muck' })).toBeNull();
+    expect(h.room.state.hand!.id).toBe(2);
+  });
+
+  it('a resume after a pause deals at once, without waiting', () => {
+    const t = showdown();
+    t.pause(CREATOR, 2000);
+    t.start(CREATOR, 3000);
+    expect(t.state.hand!.id).toBe(2);
   });
 });
