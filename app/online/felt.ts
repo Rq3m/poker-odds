@@ -1,5 +1,6 @@
 import type { Sounds } from './sound.ts';
 import { avatar, cardParts, esc, stack } from './draw.ts';
+import { VARIANT_INFO, bombTag, holeCount, variantOf } from './modes.ts';
 import { MAX_SEATS, type TableView } from './protocol.ts';
 import { clockOf, rabbitCards, runLines, seatNote } from './rules.ts';
 import type { Payout, Step } from './scene.ts';
@@ -10,7 +11,7 @@ export interface FeltDeps {
   root: HTMLElement;
   sounds: Sounds;
   buzz(kind: 'soft' | 'heavy'): void;
-  /** My two cards in the dock, where my deal lands. */
+  /** My cards in the dock, where my deal lands. */
   hole(): HTMLElement[];
   /** Every player's share at each board, for a runout with all hands face up. */
   odds(hands: string[][], boards: string[][]): Promise<number[][]>;
@@ -48,7 +49,7 @@ const WIDE: [number, number, number, number][] = [
   [67, 10, 62, 29], [88, 24, 76, 36], [92, 59, 80, 56], [77, 84, 69, 66],
 ];
 
-const PACE = { deal: 460, dealGap: 115, chip: 480, collect: 560, board: 560, flip: 480, payout: 720, street: 1350 };
+const PACE = { deal: 460, dealGap: 115, chip: 480, collect: 560, board: 560, flip: 480, payout: 720, street: 1350, bomb: 1500 };
 /** The server waits only a few seconds after an all-in, so its runout is dealt a little quicker. */
 const RUNOUT = { board: 420, flip: 380 };
 /** Two boards and two payouts have to fit in the same pause. */
@@ -61,6 +62,8 @@ const HURRY = '#ef5a4f';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const CARD = '<span class="cw"><span class="c3"><span class="pc blank"></span><i class="cb"></i></span></span>';
+
+const BACK = '<span class="cw"><span class="c3"><i class="cb"></i></span></span>';
 
 const SEAT = `
   <button class="sit" type="button" data-do="sit"><i>+</i><small>сесть</small></button>
@@ -107,9 +110,10 @@ export function setCard(c3: HTMLElement, code: string | null, up: boolean): void
 
 export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
   el.innerHTML = `
-    <div class="oval" aria-hidden="true"><i class="inlay"></i></div>
+    <div class="oval" aria-hidden="true"><i class="inlay"></i><b class="brand"></b></div>
     <div class="dim" aria-hidden="true"></div>
     <div class="mid">
+      <p class="btag"></p>
       <div class="pot"><span class="stack"></span><span class="potnum"></span></div>
       <div class="board" data-run="1">${'<span class="slot"><span class="c3"><span class="pc blank"></span><i class="cb"></i></span></span>'.repeat(5)}</div>
       <div class="board b2" data-run="2">${'<span class="slot"><span class="c3"><span class="pc blank"></span><i class="cb"></i></span></span>'.repeat(5)}</div>
@@ -138,6 +142,8 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
   const winsEl = q('.wins');
   const deckEl = q('.deck');
   const dealerEl = q('.dealer');
+  const brandEl = q('.brand');
+  const btagEl = q('.btag');
 
   const cache = new WeakMap<Element, string>();
   const put = (node: Element, html: string) => {
@@ -216,6 +222,10 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     const staged = stage && lastHand?.id === stage.handId ? stage : null;
     const result = h === null && lastHand !== null && !staged;
     const seatedMe = t.you.seat !== null;
+    const cards = holeCount(t);
+    el.dataset.variant = variantOf(t);
+    text(brandEl, VARIANT_INFO[variantOf(t)].felt);
+    text(btagEl, bombTag(t));
 
     order.forEach((seat, at) => {
       const node = seats[at]!;
@@ -250,6 +260,10 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
       );
       put(q('.ava', node), avatar(s.userId, s.name, s.photo));
       const hold = q('.hold', node);
+      if (hold.childElementCount !== cards) {
+        hold.innerHTML = `<span class="tilt">${CARD}</span>`.repeat(cards);
+        hold.dataset.n = String(cards);
+      }
       const holding = !me && ((!!h && s.inHand && !s.folded) || !!shownCards);
       show(hold, holding);
       hold.querySelectorAll<HTMLElement>('.c3').forEach((c3, k) => setCard(c3, shownCards?.[k] ?? null, !!shownCards));
@@ -455,6 +469,31 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     );
   }
 
+  /** «Бомб-пот» flares over the pot while everyone's chips fly in. */
+  function bombBanner(at: number): void {
+    const b = document.createElement('div');
+    b.className = 'sprite boom';
+    b.innerHTML = '<b>Бомб-пот</b><small>сразу флоп</small>';
+    fx.append(b);
+    const { x, y } = centre(potEl);
+    const place = (scale: number) => `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${scale})`;
+    const a = track(
+      b.animate(
+        [
+          { transform: place(0.6), opacity: 0 },
+          { transform: place(1.08), opacity: 1, offset: 0.18 },
+          { transform: place(1), opacity: 1, offset: 0.7 },
+          { transform: place(1.04), opacity: 0 },
+        ],
+        { duration: PACE.bomb, delay: at, easing: 'ease-out', fill: 'both' },
+      ),
+    );
+    a.finished.then(
+      () => b.remove(),
+      () => b.remove(),
+    );
+  }
+
   const seatNode = (seat: number) => seats[order.indexOf(seat)];
   const podOf = (seat: number) => q('.pod', seatNode(seat)!);
   const betOf = (seat: number) => bets[order.indexOf(seat)]!;
@@ -477,18 +516,35 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     for (let i = 0; i < steps.length; i++) {
       const s = steps[i]!;
       switch (s.kind) {
+        case 'bomb': {
+          s.seats.forEach((seat, k) => {
+            const node = seatNode(seat);
+            if (node) sprite(stack(s.amount, 2), 'chips', centre(q('.pod', node)), pot, at + 260 + k * 45, PACE.collect, { fadeOut: true });
+          });
+          const land = at + 260 + PACE.collect * 0.8 + s.seats.length * 45;
+          bombBanner(at);
+          after(at, () => deps.buzz('heavy'));
+          after(land, deps.sounds.chip);
+          rise(potEl, land);
+          pulse(potEl, land + 520);
+          at += PACE.bomb;
+          break;
+        }
         case 'deal': {
           const n = s.seats.length;
-          for (let round = 0; round < 2; round++) {
+          const rounds = holeCount(t);
+          const gap = rounds > 2 ? 72 : PACE.dealGap;
+          const tilt = (round: number) => 14 - (28 * round) / (rounds - 1);
+          for (let round = 0; round < rounds; round++) {
             s.seats.forEach((seat, k) => {
-              const delay = at + (round * n + k) * PACE.dealGap;
+              const delay = at + (round * n + k) * gap;
               const target = seat === mine ? deps.hole()[round] : seatNode(seat)?.querySelectorAll<HTMLElement>('.cw')[round];
               if (!target) return;
-              flyIn(target, deck, delay, PACE.deal, { rotate: round ? -14 : 14, scale: seat === mine ? 0.55 : 0.9 });
+              flyIn(target, deck, delay, PACE.deal, { rotate: tilt(round), scale: seat === mine ? 0.55 : 0.9 });
               after(delay, deps.sounds.deal);
             });
           }
-          at += (2 * n - 1) * PACE.dealGap + PACE.deal;
+          at += (rounds * n - 1) * gap + PACE.deal;
           break;
         }
         case 'bet': {
@@ -507,7 +563,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
         }
         case 'fold': {
           const pod = podOf(s.seat);
-          sprite('<span class="cw"><span class="c3"><i class="cb"></i></span></span><span class="cw"><span class="c3"><i class="cb"></i></span></span>', 'muck', centre(pod), deck, at, 520, { fadeOut: true, rotate: 40 });
+          sprite(BACK.repeat(holeCount(t)), 'muck', centre(pod), deck, at, 520, { fadeOut: true, rotate: 40 });
           break;
         }
         case 'collect': {

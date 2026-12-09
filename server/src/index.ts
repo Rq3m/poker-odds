@@ -1,35 +1,28 @@
 import { authenticate } from './auth.ts';
 import { GameError } from './errors.ts';
+import { CORS, fail, json } from './http.ts';
+import { memory } from './memory/routes.ts';
 import { CryptoRandom, isTableId, randomId } from './random.ts';
-import { validBlinds } from './table.ts';
+import { isVariant, validBlinds } from './table.ts';
 import { parseTournament, type TournamentConfig } from './tournament.ts';
 import type { Env } from './table-room.ts';
 
+export { Ledger } from './memory/ledger.ts';
 export { TableRoom } from './table-room.ts';
-
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-  'Access-Control-Max-Age': '86400',
-};
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...CORS } });
-
-const fail = (code: string, status: number): Response => json({ error: code }, status);
 
 async function createTable(request: Request, env: Env): Promise<Response> {
   const auth = request.headers.get('Authorization') ?? '';
   const user = auth.startsWith('tma ') ? await authenticate(auth.slice(4), env, Date.now()) : null;
   if (!user) return fail('unauthorized', 401);
 
-  let body: { smallBlind?: unknown; bigBlind?: unknown; tournament?: unknown };
+  let body: { variant?: unknown; smallBlind?: unknown; bigBlind?: unknown; tournament?: unknown };
   try {
     body = await request.json();
   } catch {
     return fail('bad_message', 400);
   }
+  const variant = body?.variant ?? 'holdem';
+  if (!isVariant(variant)) return fail('bad_variant', 400);
   let tournament: TournamentConfig | undefined;
   if (body?.tournament !== undefined) {
     try {
@@ -48,6 +41,7 @@ async function createTable(request: Request, env: Env): Promise<Response> {
     id,
     creatorId: user.id,
     creatorName: user.name,
+    variant,
     smallBlind: smallBlind as number,
     bigBlind: bigBlind as number,
     tournament,
@@ -63,6 +57,7 @@ export default {
     if (url.pathname === '/tables') {
       return request.method === 'POST' ? createTable(request, env) : fail('method_not_allowed', 405);
     }
+    if (url.pathname.startsWith('/memory/')) return memory(request, env, url.pathname);
 
     const m = /^\/tables\/([^/]+)(\/ws)?$/.exec(url.pathname);
     if (!m || !isTableId(m[1]!)) return fail('not_found', 404);

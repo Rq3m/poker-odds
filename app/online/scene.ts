@@ -8,6 +8,7 @@ export interface Payout {
 
 /** What happened between two table states, in the order it is played on the felt. */
 export type Step =
+  | { kind: 'bomb'; seats: number[]; amount: number }
   | { kind: 'deal'; seats: number[] }
   | { kind: 'bet'; seat: number; amount: number }
   | { kind: 'fold'; seat: number }
@@ -144,7 +145,9 @@ export function stepsBetween(prev: TableView | null, next: TableView): Step[] {
   const a = prev.hand;
   const b = next.hand;
   if (b && a?.id !== b.id) {
-    const deal: Step[] = [{ kind: 'deal', seats: dealOrder(next) }];
+    const seats = dealOrder(next);
+    const deal: Step[] = b.bomb ? [{ kind: 'bomb', seats, amount: b.bomb }] : [];
+    deal.push({ kind: 'deal', seats });
     next.seats.forEach((s, i) => s && s.bet > 0 && deal.push({ kind: 'bet', seat: i, amount: s.bet }));
     return [...deal, ...boardStep(0, b.board)];
   }

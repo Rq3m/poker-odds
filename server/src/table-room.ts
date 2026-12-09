@@ -1,14 +1,19 @@
 import { DurableObject } from 'cloudflare:workers';
 import { authenticate } from './auth.ts';
 import { GameError } from './errors.ts';
+import { ledgerOf, type Ledger } from './memory/ledger.ts';
+import { Recorder } from './memory/recorder.ts';
+import { plant, type TableSeed } from './memory/reopen.ts';
 import { sendTurnNotice } from './notify.ts';
 import { CryptoRandom } from './random.ts';
 import { errorMessage, parseMessage, Room, type Message, type Peer } from './room.ts';
 import { createTable, MAX_SEATS, restore, type TableState } from './table.ts';
 import type { TournamentConfig } from './tournament.ts';
+import type { Variant } from '../../src/engine/variants.ts';
 
 export interface Env {
   TABLES: DurableObjectNamespace<TableRoom>;
+  LEDGER: DurableObjectNamespace<Ledger>;
   BOT_TOKEN?: string;
   BOT_NAME?: string;
   DEV_AUTH?: string;
@@ -17,6 +22,7 @@ export interface Env {
 export interface TableInfo {
   id: string;
   mode: 'cash' | 'tournament';
+  variant: Variant;
   smallBlind: number;
   bigBlind: number;
   seated: number;
@@ -33,6 +39,7 @@ const KEY = 'table';
 
 export class TableRoom extends DurableObject<Env> {
   private room: Room | null = null;
+  private recorder: Recorder | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -44,6 +51,11 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   private open(state: TableState): Room {
+    this.recorder = new Recorder(
+      async (entry) => ledgerOf(this.env).write(entry),
+      (work) => this.ctx.waitUntil(work),
+      state,
+    );
     return new Room(state, new CryptoRandom());
   }
 
@@ -51,13 +63,17 @@ export class TableRoom extends DurableObject<Env> {
     id: string;
     creatorId: string;
     creatorName: string;
+    variant: Variant;
     smallBlind: number;
     bigBlind: number;
     tournament?: TournamentConfig;
+    seed?: TableSeed;
   }) {
     if (this.room) throw new Error('table exists');
     this.room = this.open(createTable({ ...init, now: Date.now() }));
+    if (init.seed) plant(this.room.table, init.seed);
     await this.ctx.storage.put(KEY, this.room.state);
+    this.recorder!.opened(this.room.state);
   }
 
   async info(): Promise<TableInfo | null> {
@@ -67,6 +83,7 @@ export class TableRoom extends DurableObject<Env> {
     return {
       id: s.id,
       mode: t ? 'tournament' : 'cash',
+      variant: s.variant,
       smallBlind: s.smallBlind,
       bigBlind: s.bigBlind,
       seated: s.seats.filter(Boolean).length,
@@ -217,6 +234,7 @@ export class TableRoom extends DurableObject<Env> {
       for (const c of this.connections()) if (c.userId === id) c.ws.close(4002, 'kicked');
     }
     if (notice) this.ctx.waitUntil(this.notify(notice));
+    this.recorder!.collect(room.table, now);
   }
 
   private async notify(userId: string): Promise<void> {
