@@ -303,12 +303,12 @@
 
 /* rabbit hunt: cards only I see, ghosted */
 
-.online .slot.ghost .c3 {
+.online .slot.rabbit .c3 {
   opacity: 0.5;
   filter: grayscale(0.35);
 }
 
-.online .slot.ghost {
+.online .slot.rabbit {
   border-radius: calc(var(--cw) * 0.11);
   box-shadow: 0 0 0 1.5px rgb(226 189 114 / 0.45);
   outline: 1px dashed rgb(226 189 114 / 0.5);
@@ -446,14 +446,14 @@
   --cw: 40px;
 }
 
-.online .pick {
+.online .showcard {
   padding: 0;
   border-radius: 6px;
   box-shadow: 0 0 0 2px var(--gold);
   animation: o-breathe 1.8s ease-in-out infinite;
 }
 
-.online .pick .pc {
+.online .showcard .pc {
   width: var(--cw);
   height: calc(var(--cw) * 1.4);
 }
@@ -570,7 +570,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .online .picon,
-  .online .pick,
+  .online .showcard,
   .online .quietrow .dot,
   .online .seat[data-vote] .pod::after,
   .online .ofelt.spectating .seat.empty .sit {

@@ -43,9 +43,11 @@ export const initial = (tableId: string): OnlineState => ({
   attempts: 0,
 });
 
-/** A turn that has just begun: its deadline is 30 s from the server's now. A resumed turn, the time bank or the vote is not. */
-const freshTurn = (h: HandView | null | undefined) =>
-  h && h.deadline !== null && h.toActSeat !== null && !h.timeBank && !h.runItTwice ? `${h.id}:${h.toActSeat}:${h.actions.length}` : null;
+const turnOf = (h: HandView | null | undefined) => (h && h.toActSeat !== null ? `${h.id}:${h.toActSeat}:${h.actions.length}` : null);
+
+/** Only a turn that has just begun has its deadline 30 s from the server's now: not one resumed after a pause, the time bank or the vote. */
+const freshTurn = (h: HandView | null, prev: HandView | null | undefined) =>
+  h !== null && h.deadline !== null && !h.timeBank && !h.runItTwice && turnOf(h) !== null && turnOf(h) !== turnOf(prev);
 
 const ended = (phase: Phase) => phase === 'unauthorized' || phase === 'kicked';
 
@@ -66,8 +68,7 @@ export function reduce(s: OnlineState, e: OnlineEvent): OnlineState {
         case 'state': {
           const h = f.table.hand;
           let skew = s.skew;
-          const key = freshTurn(h);
-          if (key !== null && key !== freshTurn(s.table?.hand)) {
+          if (freshTurn(h, s.table?.hand)) {
             const guess = e.now - (h!.deadline! - TURN_MS);
             if (Math.abs(guess) < 10 * 60_000) skew = guess;
           }

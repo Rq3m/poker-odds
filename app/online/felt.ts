@@ -52,7 +52,7 @@ const PACE = { deal: 460, dealGap: 115, chip: 480, collect: 560, board: 560, fli
 /** The server waits only a few seconds after an all-in, so its runout is dealt a little quicker. */
 const RUNOUT = { board: 420, flip: 380 };
 /** Two boards and two payouts have to fit in the same pause. */
-const TWICE = { board: 360, flip: 300, payout: 600 };
+const TWICE = { board: 300, flip: 240, payout: 520 };
 const EASE = 'cubic-bezier(0.25, 0.8, 0.3, 1)';
 const RING = 2 * Math.PI * 30;
 const GOLD = '#e2bd72';
@@ -285,7 +285,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
       row.forEach((slot, i) => {
         const code = cards[i] ?? ghost?.[i - cards.length] ?? null;
         slot.classList.toggle('on', !!code);
-        slot.classList.toggle('ghost', !!code && i >= cards.length);
+        slot.classList.toggle('rabbit', !!code && i >= cards.length);
         setCard(slot.firstElementChild as HTMLElement, code, true);
       });
     lay(slots, runs ? runs[0]!.board : board, rabbit);

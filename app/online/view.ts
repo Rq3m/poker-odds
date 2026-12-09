@@ -11,7 +11,7 @@ import { mountFelt, setCard } from './felt.ts';
 import { handLabel } from './label.ts';
 import { BACKS, FELTS, LOOK_KEY, parseLook, type Look } from './look.ts';
 import { PRE_LABEL, arm, armedFrame, canPreAct, stillArmed, type Armed, type PreAction } from './preact.ts';
-import { watchPresence } from './presence.ts';
+import { watchPresence } from './visibility.ts';
 import type { ClientFrame, TableInfo, TableView } from './protocol.ts';
 import { clockOf, secondsOf } from './rules.ts';
 import { mountRules } from './rules-view.ts';

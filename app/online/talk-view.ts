@@ -332,7 +332,7 @@ export function mountTalk(kit: Kit): TalkUi {
         <label class="fld"><input data-talk-draft maxlength="${CHAT_MAX}" autocomplete="off" enterkeyhint="send" placeholder="Сообщение" value="${esc(draft)}" /></label>
         <button class="cta" type="button" data-do="t-send" aria-label="Отправить">Отправить</button>
       </div>
-      <p class="note wait" data-talk-wait aria-live="polite"></p>
+      <p class="note slow" data-talk-wait aria-live="polite"></p>
     </section>`;
   }
 
@@ -343,10 +343,10 @@ export function mountTalk(kit: Kit): TalkUi {
     const items = ITEMS.map((i) => `<button type="button" class="item" data-do="t-throw" data-item="${i.id}" aria-label="${i.name}"><span>${i.glyph}</span><small>${i.name}</small></button>`).join('');
     if (who) {
       return `<section class="sheet osheet otalk" role="dialog" aria-modal="true" aria-labelledby="talk-title">
-        ${head('talk-title', `Бросить в ${esc(who.name)}`, 'Долетит до места и забрызгает')}
+        ${head('talk-title', 'Что бросить?', `Цель — ${esc(who.name)}. Долетит до места и забрызгает`)}
         <div class="items">${items}</div>
         <div class="arow"><button class="link" type="button" data-do="t-untarget">Реакции и фразы</button><span></span></div>
-        <p class="note wait" data-talk-wait aria-live="polite"></p>
+        <p class="note slow" data-talk-wait aria-live="polite"></p>
       </section>`;
     }
     const emojis = EMOJIS.map((e) => `<button type="button" data-do="t-react" data-emoji="${e}" aria-label="Реакция ${e}">${e}</button>`).join('');
@@ -365,7 +365,7 @@ export function mountTalk(kit: Kit): TalkUi {
         <div class="sgroup"><p class="lbl">Фраза</p><div class="phrases">${phrases}</div></div>
         ${thrower}
       </div>
-      <p class="note wait" data-talk-wait aria-live="polite"></p>
+      <p class="note slow" data-talk-wait aria-live="polite"></p>
     </section>`;
   }
 

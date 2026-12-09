@@ -190,7 +190,7 @@ export function mountRules(kit: Kit): RulesUi {
     let row = '';
     if (choice && picking) {
       const cards = choice.cards
-        .map((c, i) => (choice.shown[i] ? '' : `<button class="pick" type="button" data-do="r-show-one" data-i="${i}" aria-label="Показать эту карту">${face(c)}</button>`))
+        .map((c, i) => (choice.shown[i] ? '' : `<button class="showcard" type="button" data-do="r-show-one" data-i="${i}" aria-label="Показать эту карту">${face(c)}</button>`))
         .join('');
       row = `<div class="after"><p>Какую показать?</p><div class="picks">${cards}</div><button class="link" type="button" data-do="r-show-cancel">Отмена</button></div>`;
     } else if (choice) {

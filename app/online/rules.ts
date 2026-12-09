@@ -135,7 +135,7 @@ export function seatNote(t: TableView, seat: number): string {
   if (!s) return '';
   if (!s.online) return 'не в сети';
   if (s.sittingOut) return s.owesBlind ? 'отошёл · ББ' : 'отошёл';
-  if (waitsForNext(t, seat)) return 'со след. раздачи';
+  if (waitsForNext(t, seat)) return 'ждёт раздачи';
   if (s.owesBlind && !t.hand) return 'ставит ББ';
   if (t.hand?.straddleSeat === seat && t.hand.street === 'preflop') return 'стрэддл';
   return '';
@@ -165,9 +165,8 @@ const LINK = /^https:\/\/t\.me\/[A-Za-z0-9_+/-]{1,128}$/;
 
 /** A group link as the creator typed it: `t.me/…` or `@name` are fine, anything else is null. */
 export function groupLink(input: string): string | null {
-  let s = input.trim();
+  let s = input.trim().replace(/\/+$/, '');
   if (s.startsWith('@')) s = `t.me/${s.slice(1)}`;
-  if (/^(www\.)?t\.me\//.test(s)) s = `https://${s.replace(/^www\./, '')}`;
-  s = s.replace(/^http:\/\//, 'https://').replace(/\/+$/, '');
+  s = `https://${s.replace(/^https?:\/\//, '').replace(/^www\./, '')}`;
   return LINK.test(s) ? s : null;
 }

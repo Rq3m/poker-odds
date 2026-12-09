@@ -140,7 +140,7 @@
   opacity: 0.4;
 }
 
-.online .note.wait {
+.online .note.slow {
   min-height: 15px;
   margin-top: -4px;
   color: var(--gold);
@@ -148,7 +148,7 @@
   text-align: center;
 }
 
-.online .note.wait:empty {
+.online .note.slow:empty {
   display: none;
 }
 
