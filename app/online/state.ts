@@ -96,7 +96,7 @@ export const myTurn = (t: TableView): boolean => t.you.legal !== null && t.hand 
 
 /** Seats in screen order: the viewer's own seat first (bottom), then clockwise. */
 export function screenOrder(t: TableView): number[] {
-  const base = t.you.seat ?? 0;
+  const base = t.you.seat ?? t.you.lookout ?? 0;
   return Array.from({ length: MAX_SEATS }, (_, i) => (base + i) % MAX_SEATS);
 }
 

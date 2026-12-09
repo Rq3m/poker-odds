@@ -118,6 +118,7 @@ export function mountTournament(deps: TournamentDeps): TournamentUi {
   let overlay: 'bust' | 'podium' | null = null;
   let celebrate = false;
   let myOut: StandingView | null = null;
+  let lookout: { table: string; seat: number } | null = null;
   let wantNext = false;
   let last: TableView | null = null;
   const painted = new Map<HTMLElement, string>();
@@ -211,7 +212,11 @@ export function mountTournament(deps: TournamentDeps): TournamentUi {
     const finish = finishedNow(prev, t);
     if ((busts.length || finish) && prev) {
       const mine = busts.find((x) => x.userId === t.you.userId);
-      if (mine) myOut = mine;
+      if (mine) {
+        myOut = mine;
+        const seat = prev.seats.findIndex((s) => s?.userId === mine.userId);
+        if (seat >= 0) lookout = { table: t.id, seat };
+      }
       hold = hold
         ? { ...hold, ids: [...hold.ids, ...busts.map((x) => x.userId)], finish: hold.finish || finish }
         : { ids: busts.map((x) => x.userId), prev, handId: t.lastHand?.id ?? null, finish };
@@ -664,7 +669,8 @@ export function mountTournament(deps: TournamentDeps): TournamentUi {
     display(t) {
       if (!t?.tournament) return t;
       if (hold && t.id === hold.prev.id) return holdBusted(hold.prev, t, hold.ids);
-      return t.tournament.status === 'registering' ? withStacks(t) : t;
+      if (t.tournament.status === 'registering') return withStacks(t);
+      return lookout?.table === t.id && t.you.seat === null ? { ...t, you: { ...t.you, lookout: lookout.seat } } : t;
     },
     onState,
     sync,
@@ -685,6 +691,7 @@ export function mountTournament(deps: TournamentDeps): TournamentUi {
       overlay = null;
       celebrate = false;
       myOut = null;
+      lookout = null;
       wantNext = false;
       last = null;
       fx.replaceChildren();

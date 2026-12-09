@@ -77,6 +77,8 @@ export interface YouView {
   chips: number;
   hole: string[] | null;
   legal: Legal | null;
+  /** Set by the client for a player who went out: the seat their view stays turned to. */
+  lookout?: number;
 }
 
 export interface Issued {
