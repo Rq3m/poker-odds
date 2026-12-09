@@ -73,6 +73,7 @@ const last = (over: Partial<LastHandView>): LastHandView => ({
   byFold: false,
   pots: [{ amount: 480, eligible: ['1', '2'], winners: ['1'] }],
   delta: { '1': 240, '2': -230 },
+  runs: null,
   shown: {},
   ...over,
 });

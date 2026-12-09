@@ -514,6 +514,12 @@ export function mountMemory(d: MemoryDeps): Memory {
     </section>`;
   }
 
+  /** A tap on someone else's avatar while seated aims a throw; the name opens the card. */
+  function throwsAt(id: string): boolean {
+    const t = d.table();
+    return !!t && t.you.seat !== null && t.you.userId !== id;
+  }
+
   function openPlayer(id: string, from: MemorySheet | null): void {
     const t = d.table();
     const seat = t?.seats.find((s) => s?.userId === id);
@@ -622,7 +628,7 @@ export function mountMemory(d: MemoryDeps): Memory {
   d.root.addEventListener('click', (event) => {
     const target = event.target as HTMLElement;
     const seat = target.closest<HTMLElement>('.ofelt .seat[data-user]');
-    if (seat && target.closest('.pod, .tag')) {
+    if (seat && (target.closest('.tag') || (target.closest('.pod') && !throwsAt(seat.dataset.user!)))) {
       d.haptic.select();
       return openPlayer(seat.dataset.user!, null);
     }

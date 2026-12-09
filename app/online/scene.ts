@@ -16,7 +16,8 @@ export type Step =
   | { kind: 'board'; from: number; cards: string[] }
   | { kind: 'reveal'; seats: number[] }
   | { kind: 'runout'; from: number; board: string[]; hands: { seat: number; cards: string[] }[] }
-  | { kind: 'payout'; pots: Payout[][] };
+  | { kind: 'payout'; pots: Payout[][] }
+  | { kind: 'twice'; from: number; runs: { board: string[]; pots: Payout[][] }[] };
 
 /** What each seat has put in on a street, by the action log. */
 export function streetBets(h: HandView, street: Street): Map<number, number> {
@@ -72,6 +73,31 @@ function closeStreet(prev: TableView, h: HandView, street: Street): Step[] {
   return out;
 }
 
+function payouts(prev: TableView, pots: readonly { amount: number; winners: string[] }[]): Payout[][] {
+  return pots
+    .filter((p) => p.amount > 0 && p.winners.length)
+    .map((p) => {
+      const seats = p.winners.map((id) => seatIndex(prev, id));
+      return shares(p.amount, seats.length)
+        .map((amount, k) => ({ seat: seats[k]!, amount }))
+        .filter((x) => x.seat >= 0);
+    })
+    .filter((p) => p.length);
+}
+
+/** After the hand: cards turned up with «show», and my rabbit cards. */
+function afterHand(prev: TableView, next: TableView): Step[] {
+  const a = prev.lastHand;
+  const b = next.lastHand;
+  if (!a || !b || a.id !== b.id) return [];
+  const out: Step[] = [];
+  const flipped = Object.keys(b.shown).filter((id) => b.shown[id]!.cards.length > (a.shown[id]?.cards.length ?? 0));
+  const seats = flipped.map((id) => seatIndex(next, id)).filter((i) => i >= 0);
+  if (seats.length) out.push({ kind: 'reveal', seats });
+  if (!prev.you.rabbit && next.you.rabbit?.length) out.push({ kind: 'board', from: b.board.length, cards: next.you.rabbit });
+  return out;
+}
+
 function handOver(prev: TableView, next: TableView): Step[] {
   const h = prev.hand!;
   const last = next.lastHand!;
@@ -91,6 +117,11 @@ function handOver(prev: TableView, next: TableView): Step[] {
     .map((id) => seatIndex(prev, id))
     .filter((i) => i >= 0);
   const from = h.board.length;
+  if (last.runs) {
+    if (shownSeats.length) out.push({ kind: 'reveal', seats: shownSeats });
+    out.push({ kind: 'twice', from, runs: last.runs.map((r) => ({ board: r.board, pots: payouts(prev, r.pots) })) });
+    return out;
+  }
   if (!last.byFold && last.board.length > from && shownSeats.length >= 2) {
     out.push({ kind: 'reveal', seats: shownSeats });
     out.push({
@@ -104,15 +135,7 @@ function handOver(prev: TableView, next: TableView): Step[] {
     if (!last.byFold && shownSeats.length) out.push({ kind: 'reveal', seats: shownSeats });
   }
 
-  const pots = last.pots
-    .filter((p) => p.amount > 0 && p.winners.length)
-    .map((p) => {
-      const seats = p.winners.map((id) => seatIndex(prev, id));
-      return shares(p.amount, seats.length)
-        .map((amount, k) => ({ seat: seats[k]!, amount }))
-        .filter((x) => x.seat >= 0);
-    })
-    .filter((p) => p.length);
+  const pots = payouts(prev, last.pots);
   if (pots.length) out.push({ kind: 'payout', pots });
   return out;
 }
@@ -135,5 +158,6 @@ export function stepsBetween(prev: TableView | null, next: TableView): Step[] {
     return [...folds, ...closeStreet(prev, b, a.street), ...boardStep(a.board.length, b.board), ...betSteps(reopened, next)];
   }
   if (a && !b && next.lastHand?.id === a.id) return handOver(prev, next);
+  if (!a && !b) return afterHand(prev, next);
   return [];
 }

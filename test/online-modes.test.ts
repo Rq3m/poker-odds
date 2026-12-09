@@ -30,6 +30,9 @@ const seat = (userId: string, over: Partial<SeatView> = {}): SeatView => ({
   folded: false,
   allIn: false,
   bet: 0,
+  timeBank: 60_000,
+  straddle: false,
+  owesBlind: false,
   ...over,
 });
 
@@ -44,6 +47,10 @@ const hand = (over: Partial<HandView> = {}): HandView => ({
   currentBet: 10,
   toActSeat: 0,
   deadline: 30_000,
+  timeBank: false,
+  pausedLeft: null,
+  straddleSeat: null,
+  runItTwice: null,
   actions: [
     { seat: 1, street: 'preflop', action: 'sb', to: 5 },
     { seat: 2, street: 'preflop', action: 'bb', to: 10 },
@@ -58,6 +65,7 @@ function omaha(over: Partial<TableView> = {}, chips = 1000): TableView {
   seats[2] = seat('3', { bet: 10, chips: 990 });
   return {
     id: 'k3m9x2pq7a',
+    mode: 'cash',
     creatorId: '1',
     smallBlind: 5,
     bigBlind: 10,
@@ -72,6 +80,9 @@ function omaha(over: Partial<TableView> = {}, chips = 1000): TableView {
     lastHand: null,
     nextHandAt: null,
     issued: [],
+    rules: { straddle: false, runItTwice: false },
+    groupLink: null,
+    tournament: null,
     you: {
       userId: '1',
       isCreator: true,
@@ -79,6 +90,8 @@ function omaha(over: Partial<TableView> = {}, chips = 1000): TableView {
       chips,
       hole: ['Ah', 'Kh', 'Qd', 'Jd'],
       legal: { canCheck: false, toCall: 10, canRaise: true, minRaiseTo: 20, maxRaiseTo: Math.min(35, chips) },
+      canRabbit: false,
+      rabbit: null,
     },
     ...over,
   };
