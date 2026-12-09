@@ -58,6 +58,7 @@ function omaha(over: Partial<TableView> = {}, chips = 1000): TableView {
   seats[2] = seat('3', { bet: 10, chips: 990 });
   return {
     id: 'k3m9x2pq7a',
+    mode: 'cash',
     creatorId: '1',
     smallBlind: 5,
     bigBlind: 10,
@@ -72,6 +73,7 @@ function omaha(over: Partial<TableView> = {}, chips = 1000): TableView {
     lastHand: null,
     nextHandAt: null,
     issued: [],
+    tournament: null,
     you: {
       userId: '1',
       isCreator: true,

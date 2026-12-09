@@ -599,4 +599,33 @@ describe('protocol', () => {
     expect(viewer.last.tournament).toBeNull();
     expect(viewer.last.smallBlind).toBe(5);
   });
+
+  it('final standings carry photos; after the end any entrant can point the table at a new one, the first wins', () => {
+    const decks = [deckFor(['AsAh', '7c2d'], 'AdAc5h9sJd')];
+    const room = new Room(createTable({ id: 'abcdefghjk', creatorId: CREATOR, creatorName: 'Host', smallBlind: 1, bigBlind: 2, now: 0, tournament: config() }), rigged(decks));
+    const clients = ['c', 'a', 's'].map((id) => new Client(id));
+    room.table.join('c', 'C');
+    room.table.join('a', 'A', 'https://t.me/i/a.jpg');
+    room.table.join('s', 'S');
+    room.command('c', '{"t":"sit","seat":0}', 0);
+    room.command('a', '{"t":"sit","seat":1}', 0);
+    room.command('c', '{"t":"start"}', 0);
+    expect(room.command('a', '{"t":"rematch","table":"mnpqrstuvw"}', 1)).toBe('not_finished');
+    room.command('c', '{"t":"act","action":"allin"}', 2);
+    room.command('a', '{"t":"act","action":"allin"}', 2);
+    room.broadcast(clients);
+    expect(clients[2]!.last.tournament!.standings.map((x) => x.photo)).toEqual([null, 'https://t.me/i/a.jpg']);
+    expect(clients[2]!.last.tournament!.next).toBeNull();
+
+    expect(room.command('s', '{"t":"rematch","table":"mnpqrstuvw"}', 3)).toBe('forbidden');
+    expect(room.command('a', '{"t":"rematch","table":"nope"}', 3)).toBe('bad_value');
+    expect(room.command('a', '{"t":"rematch","table":"abcdefghjk"}', 3)).toBe('bad_value');
+    expect(room.command('a', '{"t":"rematch","table":"mnpqrstuvw"}', 3)).toBeNull();
+    expect(room.command('c', '{"t":"rematch","table":"zzzzzzzzzz"}', 3)).toBeNull();
+    room.broadcast(clients);
+    for (const c of clients) expect(c.last.tournament!.next).toEqual({ table: 'mnpqrstuvw', by: 'a' });
+
+    const cash = new Room(createTable({ id: 'y', creatorId: CREATOR, creatorName: 'Host', smallBlind: 5, bigBlind: 10, now: 0 }), seeded(1));
+    expect(cash.command(CREATOR, '{"t":"rematch","table":"mnpqrstuvw"}', 0)).toBe('tournament_only');
+  });
 });
