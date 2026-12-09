@@ -322,6 +322,7 @@ export function mountRules(kit: Kit): RulesUi {
         return kit.redraw();
       case 'r-show-none':
         kit.haptic.select();
+        kit.send({ t: 'muck' });
         dismissed = held?.handId ?? null;
         picking = false;
         return kit.redraw();

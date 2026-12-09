@@ -1193,6 +1193,16 @@
   color: #06210f;
 }
 
+.online .seat.shown:not(.me) .tag {
+  margin-top: 8px;
+}
+
+.online .seat.shown:not(.me) .delta {
+  top: 37px;
+  left: 50%;
+  translate: -50% 0;
+}
+
 .online .seat.empty .pod,
 .online .seat.empty .tag,
 .online .seat.empty .note,

@@ -79,6 +79,8 @@ export interface LastHandView {
   shown: Record<string, { cards: string[]; category: number | null }>;
   /** The board run twice: each run with its half of every pot. */
   runs: RunView[] | null;
+  /** Online players the next hand still waits for to show or muck. */
+  deciding?: string[];
 }
 
 export interface RunView {
@@ -178,6 +180,8 @@ export interface TableView {
   hand: HandView | null;
   lastHand: LastHandView | null;
   nextHandAt: number | null;
+  /** Past nextHandAt the table waits for `lastHand.deciding`, but not beyond this. */
+  waitUntil?: number | null;
   issued: Issued[];
   rules: { straddle: boolean; runItTwice: boolean };
   groupLink: string | null;
@@ -233,6 +237,7 @@ export type ClientFrame =
   | { t: 'helper'; on: boolean }
   | { t: 'runTwice'; agree: boolean }
   | { t: 'show'; cards: number[] }
+  | { t: 'muck' }
   | { t: 'rabbit' }
   | { t: 'straddle'; on: boolean }
   | { t: 'rules'; straddle?: boolean; runItTwice?: boolean }

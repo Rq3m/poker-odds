@@ -64,9 +64,9 @@ export class Room {
     return this.exec(userId, msg, now);
   }
 
-  exec(userId: string, m: Message, now: number): string | null {
+  exec(userId: string, m: Message, now: number, online?: ReadonlySet<string>): string | null {
     try {
-      this.run(userId, m, now);
+      this.run(userId, m, now, online);
       return null;
     } catch (e) {
       if (e instanceof GameError) return e.code;
@@ -74,7 +74,7 @@ export class Room {
     }
   }
 
-  private run(userId: string, m: Message, now: number): void {
+  private run(userId: string, m: Message, now: number, online?: ReadonlySet<string>): void {
     const talk = this.talk;
     switch (m.t) {
       case 'chat':
@@ -86,11 +86,11 @@ export class Room {
       case 'throw':
         return this.emit(talk.toss(userId, m.item, m.to, now));
     }
-    this.play(userId, m, now);
+    this.play(userId, m, now, online);
     this.changed = true;
   }
 
-  private play(userId: string, m: Message, now: number): void {
+  private play(userId: string, m: Message, now: number, online?: ReadonlySet<string>): void {
     const t = this.table;
     switch (m.t) {
       case 'sit':
@@ -108,7 +108,9 @@ export class Room {
       case 'runTwice':
         return t.vote(userId, m.agree, now);
       case 'show':
-        return t.show(userId, m.cards);
+        return t.show(userId, m.cards, now, online);
+      case 'muck':
+        return t.muck(userId, now, online);
       case 'rabbit':
         return t.rabbit(userId);
       case 'straddle':

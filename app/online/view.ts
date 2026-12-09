@@ -27,6 +27,7 @@ import {
   variantPicker,
 } from './modes.ts';
 import './modes.css';
+import { morph } from './patch.ts';
 import { PRE_LABEL, arm, armedFrame, canPreAct, stillArmed, type Armed, type PreAction } from './preact.ts';
 import { watchPresence } from './visibility.ts';
 import type { ClientFrame, TableInfo, TableView } from './protocol.ts';
@@ -162,10 +163,11 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   const toastEl = region('toast');
   const sheetEl = region('sheet');
   const painted = new Map<HTMLElement, string>();
-  const paint = (el: HTMLElement, html: string) => {
+  const paint = (el: HTMLElement, html: string, fresh = el !== bodyEl && el !== sheetEl) => {
     if (painted.get(el) === html) return;
     painted.set(el, html);
-    el.innerHTML = html;
+    if (fresh) el.innerHTML = html;
+    else morph(el, html);
   };
 
   let look: Look = parseLook(host.read(LOOK_KEY));
@@ -577,8 +579,6 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       sheetShown = null;
       return;
     }
-    const active = document.activeElement;
-    if (active instanceof HTMLInputElement && sheetEl.contains(active)) return;
     const views: Record<Exclude<Sheet, MemorySheet>, () => string> = {
       invite: () => inviteView(t!),
       table: () => tableSheetView(t!),
@@ -589,9 +589,10 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       evening: () => eveningView(t),
     };
     const body = isMemorySheet(sheet) ? memory.view(sheet, t) : views[sheet!]();
-    sheetEl.classList.toggle('still', sheetShown === sheet);
+    const still = sheetShown === sheet;
+    sheetEl.classList.toggle('still', still);
     sheetShown = sheet;
-    paint(sheetEl, `<div class="scrim" data-do="close-sheet"></div>${body}`);
+    paint(sheetEl, `<div class="scrim" data-do="close-sheet"></div>${body}`, !still);
   }
 
   function barView(t: TableView | null): string {

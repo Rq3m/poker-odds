@@ -2,7 +2,7 @@ import { rankOf, suitOf, type Card } from '../../src/engine/cards.ts';
 import { categoryOf } from '../../src/engine/evaluator.ts';
 import type { Variant } from '../../src/engine/variants.ts';
 import { legal, potTotal, type Legal, type LoggedAction, type Street } from './hand.ts';
-import { bombIn, type Issued, type Rules, type TableState } from './table.ts';
+import { bombIn, waitingFor, type Issued, type Rules, type TableState } from './table.ts';
 import { registrationOpen, type Level, type Rematch } from './tournament.ts';
 
 export const cardCode = (c: Card): string => '23456789TJQKA'[rankOf(c)]! + 'cdhs'[suitOf(c)]!;
@@ -65,6 +65,7 @@ export interface LastHandView {
   delta: Record<string, number>;
   shown: Record<string, { cards: string[]; category: number | null }>;
   runs: RunView[] | null;
+  deciding: string[];
 }
 
 export interface YouView {
@@ -130,6 +131,7 @@ export interface TableView {
   hand: HandView | null;
   lastHand: LastHandView | null;
   nextHandAt: number | null;
+  waitUntil: number | null;
   issued: Issued[];
   tournament: TournamentView | null;
   rules: Rules;
@@ -146,6 +148,7 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
   const myIdx = h ? h.players.findIndex((p) => p.userId === userId) : -1;
   const t = s.tournament ?? null;
   const last = s.lastHand;
+  const deciding = waitingFor(s, online);
 
   return {
     id: s.id,
@@ -219,8 +222,10 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
         ]),
       ),
       runs: last.runs && last.runs.map((r) => ({ board: codes(r.board), pots: r.pots })),
+      deciding,
     },
     nextHandAt: s.running ? s.nextHandAt : null,
+    waitUntil: deciding.length ? s.waitUntil : null,
     issued: s.issued,
     tournament: t && {
       status: t.status === 'running' && !s.running ? 'paused' : t.status,

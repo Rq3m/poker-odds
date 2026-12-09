@@ -120,11 +120,11 @@ describe('Omaha', () => {
     const last = viewFor(t.state, 'x', new Set()).lastHand!;
     expect(last.pots).toEqual([{ amount: 20, eligible: ['c', 'a'], winners: ['a'] }]);
     expect(last.shown).toEqual({ a: { cards: ['7s', '3s', '4c', '4d'], category: 5 } });
-    expect(() => t.show('c', [0, 1, 2, 3, 3])).toThrow('bad_value');
-    expect(() => t.show('c', [4])).toThrow('bad_value');
-    t.show('c', [2, 3]);
+    expect(() => t.show('c', [0, 1, 2, 3, 3], 0)).toThrow('bad_value');
+    expect(() => t.show('c', [4], 0)).toThrow('bad_value');
+    t.show('c', [2, 3], 0);
     expect(viewFor(t.state, 'x', new Set()).lastHand!.shown.c).toEqual({ cards: ['Jc', 'Jd'], category: null });
-    t.show('c', [0, 1, 3]);
+    t.show('c', [0, 1, 3], 0);
     expect(viewFor(t.state, 'x', new Set()).lastHand!.shown.c).toEqual({ cards: ['As', 'Qh', 'Jc', 'Jd'], category: 1 });
   });
 

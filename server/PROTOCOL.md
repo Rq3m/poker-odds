@@ -40,10 +40,11 @@ After every change the server sends each connected user `{"t":"state","table":{�
 | `{"t":"sitOut"}` / `{"t":"sitIn"}` | seated | «Отошёл»: keeps the seat, not dealt from the next hand until `sitIn`. See [missed blind](#sitting-out-and-the-missed-blind). |
 | `{"t":"act","action":"fold"\|"check"\|"call"\|"bet"\|"raise"\|"allin","amount":n}` | player to act | `amount` (for `bet`/`raise`) is the total the player's bet on this street becomes ("raise to"). `bet` and `raise` are the same thing. `paused` while the table is paused. At a pot-limit table `allin` is a raise like any other: `amount_too_big` when the stack is more than the pot allows. |
 | `{"t":"runTwice","agree":true\|false}` | player in the vote | Answer to the run-it-twice question, see [Run it twice](#run-it-twice). `no_vote`, `not_in_hand`. |
-| `{"t":"show","cards":[0]\|[1]\|[0,1]}` | player dealt into the last hand | Turns up some or all hole cards of `lastHand` (distinct indexes into the player's `hole`: 0–1, at Omaha 0–3). Allowed until the next hand ends; adds to what is already shown. `not_in_hand`, `bad_value`. |
+| `{"t":"show","cards":[0]\|[1]\|[0,1]}` | player dealt into the last hand | Turns up some or all hole cards of `lastHand` (distinct indexes into the player's `hole`: 0–1, at Omaha 0–3). Allowed until the next hand ends; adds to what is already shown. Counts as the player's [choice](#between-hands). `not_in_hand`, `bad_value`. |
+| `{"t":"muck"}` | player dealt into the last hand | «Не показывать»: the player's [choice](#between-hands) not to show; nothing is turned up and `show` stays possible until the next hand ends. `no_hand`, `not_in_hand`. |
 | `{"t":"rabbit"}` | player who folded in the last hand | Rabbit hunt: the board cards that would have come go to this player only (`you.rabbit`). `not_folded`, `no_rabbit` (the hand reached the river or ran out). |
 | `{"t":"straddle","on":true\|false}` | seated | Post a straddle whenever this player is left of the big blind. Kept until turned off; `straddle_off` when the table rule is off. |
-| `{"t":"start"}` / `{"t":"pause"}` | creator | Start deals at once when two seated players have chips, then a new hand 6 s after each one ends; after a pause it resumes. Pause: between hands nothing more is dealt; in a hand the clock (turn, time bank, vote) stops and nobody may act (`paused`) until `start`, which gives back exactly the time that was left. |
+| `{"t":"start"}` / `{"t":"pause"}` | creator | Start deals at once when two seated players have chips, then a new hand after each one ends (see [Between hands](#between-hands)); after a pause it resumes at once. Pause: between hands nothing more is dealt; in a hand the clock (turn, time bank, vote) stops and nobody may act (`paused`) until `start`, which gives back exactly the time that was left. |
 | `{"t":"issue","userId":"…","amount":n}` | creator | Adds chips (1 … 10⁹) to a member. Not to a player dealt into the hand in progress (`in_hand`). The only way chips appear. |
 | `{"t":"take","userId":"…","amount":n}` | creator | Takes chips back from a member's stack (1 … the stack, else `amount_too_big`). Not from a player dealt into the hand in progress (`in_hand`). Written to `issued` with a negative amount. |
 | `{"t":"kick","userId":"…"}` | creator | Removes a member. Not yourself (`bad_value`). In a hand: folded at once (an all-in hand stays live), removed with what is left of the stack when the hand ends; until then the user cannot rejoin (`kicked`). Between hands: removed at once. The removed stack goes to `issued` as a negative amount. The user gets `{"t":"kicked"}` and the socket is closed with code 4002. Nothing stops them from opening the invite link again: they come back as a spectator with no chips. |
@@ -98,9 +99,11 @@ The frames are the same at a tournament table; what some of them mean there is i
     "pots": [{ "amount": 300, "eligible": ["123", "456"], "winners": ["123"] }],   // main pot first, then side pots
     "delta": { "123": 150, "456": -150 },
     "shown": { "123": { "cards": ["Ks", "Kd"], "category": 3 } },  // see Show or muck; category null unless both cards and a full board
-    "runs": null                   // run twice: [{ "board": […], "pots": [{ "amount": 150, "winners": ["123"] }] }, { … }]
+    "runs": null,                  // run twice: [{ "board": […], "pots": [{ "amount": 150, "winners": ["123"] }] }, { … }]
+    "deciding": ["456"]            // online players still choosing to show or muck, see Between hands
   },
-  "nextHandAt": 1765190006000,
+  "nextHandAt": 1765190010000,     // the earliest the next hand is dealt; null when not running
+  "waitUntil": 1765190015000,      // past nextHandAt the table waits for `deciding`, but not beyond this; null when nobody is deciding
   "issued": [{ "to": "456", "amount": 1000, "at": 1765180000000 }],  // last 30 chip issues (negative: taken or kicked), visible to all
   "tournament": null,              // cash table; for a tournament see below
   "rules": { "straddle": false, "runItTwice": true },
@@ -180,7 +183,11 @@ Table rule `runItTwice`, on by default at cash tables, off at tournaments. When 
 - With an all-in at showdown every live hand is turned up.
 - Otherwise the last player who bet or raised on the river shows first; with no river bet, the first live player left of the button. Then, going left, a player shows only a hand that beats or ties the best one shown so far; the others are mucked and never sent.
 - A hand won without a showdown is mucked by default.
-- After the hand anyone who was dealt in may still show one card or both with `show` (a winner without showdown, a mucked loser, a player who folded), until the next hand ends.
+- After the hand anyone who was dealt in may still show one card or both with `show` (a winner without showdown, a mucked loser, a player who folded), until the next hand ends. How long the table waits for that choice: [Between hands](#between-hands).
+
+### Between hands
+
+The next hand is dealt 10 s after a hand ends (`nextHandAt`). A player who reached the end with cards nobody saw (the winner of an uncontested pot, a loser who mucked at showdown) has a choice to make: `show` (one card or all) or `muck`. If such a player is online and has not chosen by `nextHandAt`, the table waits for the choice, at most 15 s after the hand ended (`waitUntil`); the hand is dealt as soon as the last of them chooses. A choice made earlier never brings the hand forward: 10 s is the least. Players who folded, and players with every card face up (an all-in showdown), are not waited for; nor is a player with no open socket. `lastHand.deciding` lists who the table is still waiting for, among those online. A tournament pauses the same way; its level clock runs on as usual. Resuming after a pause deals at once.
 
 ### Rabbit hunt
 

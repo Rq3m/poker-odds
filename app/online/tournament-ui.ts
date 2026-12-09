@@ -2,6 +2,7 @@ import type { Variant } from '../../src/engine/variants.ts';
 import { avatar, esc } from './draw.ts';
 import { variantOf, variantPicker } from './modes.ts';
 import type { ClientFrame, StandingView, TableView, TournamentView } from './protocol.ts';
+import { morph } from './patch.ts';
 import type { Sounds } from './sound.ts';
 import { chipsText, nameOf, screenOrder } from './state.ts';
 import {
@@ -129,7 +130,7 @@ export function mountTournament(deps: TournamentDeps): TournamentUi {
   const paint = (el: HTMLElement, html: string) => {
     if (painted.get(el) === html) return;
     painted.set(el, html);
-    el.innerHTML = html;
+    morph(el, html);
   };
 
   /* ---------- lobby ---------- */

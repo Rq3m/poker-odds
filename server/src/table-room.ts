@@ -161,7 +161,7 @@ export class TableRoom extends DurableObject<Env> {
       await this.commit(now);
       return;
     }
-    const error = room.exec(att.userId, msg, now);
+    const error = room.exec(att.userId, msg, now, this.presence().online);
     if (error) {
       ws.send(errorMessage(error));
       return;
@@ -226,7 +226,7 @@ export class TableRoom extends DurableObject<Env> {
     const room = this.room!;
     const notice = room.table.turnNotice(this.presence(except).visible, now);
     await this.ctx.storage.put(KEY, room.state);
-    const wake = room.table.nextWake();
+    const wake = room.table.nextWake(now);
     if (wake === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(wake);
     room.flush(this.peers(except));

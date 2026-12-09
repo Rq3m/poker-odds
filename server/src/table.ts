@@ -19,7 +19,8 @@ export { MAX_BLIND };
 
 export const MAX_SEATS = 9;
 export const MAX_MEMBERS = 40;
-export const HAND_PAUSE_MS = 6000;
+export const HAND_PAUSE_MS = 10_000;
+export const HAND_WAIT_MS = 15_000;
 export const MAX_MISSED = 2;
 export const MAX_ISSUE = 1_000_000_000;
 export const TIME_BANK_MS = 60_000;
@@ -71,6 +72,8 @@ export interface LastHand extends HandResult {
   folded: string[];
   rabbit: Card[];
   rabbitFor: string[];
+  /** Players who reached the end with cards nobody saw and have not chosen yet to show or muck. */
+  deciding: string[];
 }
 
 export interface TableState {
@@ -88,6 +91,8 @@ export interface TableState {
   handNo: number;
   hand: HandState | null;
   nextHandAt: number | null;
+  /** Past nextHandAt the next hand still waits for `lastHand.deciding`, but not beyond this. */
+  waitUntil: number | null;
   lastHand: LastHand | null;
   issued: Issued[];
   tournament?: Tournament;
@@ -142,6 +147,7 @@ export function createTable(o: CreateOptions): TableState {
     handNo: 0,
     hand: null,
     nextHandAt: null,
+    waitUntil: null,
     lastHand: null,
     issued: [],
     ...(o.tournament && { tournament: newTournament(o.tournament) }),
@@ -184,6 +190,7 @@ export function restore(s: TableState): TableState {
   s.groupLink ??= null;
   s.chat ??= [];
   s.notified ??= {};
+  s.waitUntil ??= null;
   for (const m of Object.values(s.members)) {
     m.bank ??= TIME_BANK_MS;
     m.owes ??= false;
@@ -210,8 +217,15 @@ export function restore(s: TableState): TableState {
     l.folded ??= [];
     l.rabbit ??= [];
     l.rabbitFor ??= [];
+    l.deciding ??= [];
   }
   return s;
+}
+
+/** Who the next hand still waits for to show or muck; without `online`, everyone who has not chosen. */
+export function waitingFor(s: TableState, online?: ReadonlySet<string>): string[] {
+  if (!s.running || s.hand || s.waitUntil === null || !s.lastHand) return [];
+  return s.lastHand.deciding.filter((id) => s.members[id] && (!online || online.has(id)));
 }
 
 export class Table {
@@ -352,7 +366,7 @@ export class Table {
     this.progress(now);
   }
 
-  show(userId: string, which: unknown): void {
+  show(userId: string, which: unknown, now: number, online?: ReadonlySet<string>): void {
     const last = this.state.lastHand;
     if (!last) throw new GameError('no_hand');
     const hole = last.holes[userId];
@@ -371,7 +385,23 @@ export class Table {
     if (shown.size === hole.length && last.board.length === 5) {
       last.values[userId] ??= evaluateHand(this.state.variant, hole, last.board);
     }
+    this.decided(userId, now, online);
   }
+
+  muck(userId: string, now: number, online?: ReadonlySet<string>): void {
+    const last = this.state.lastHand;
+    if (!last) throw new GameError('no_hand');
+    if (!last.holes[userId]) throw new GameError('not_in_hand');
+    this.decided(userId, now, online);
+  }
+
+  private decided(userId: string, now: number, online?: ReadonlySet<string>): void {
+    const last = this.state.lastHand!;
+    if (!last.deciding.includes(userId)) return;
+    last.deciding = last.deciding.filter((id) => id !== userId);
+    this.maybeStart(now, online);
+  }
+
 
   rabbit(userId: string): void {
     const last = this.state.lastHand;
@@ -525,7 +555,10 @@ export class Table {
       h.pausedAt = null;
     }
     this.state.running = true;
-    if (!this.state.hand) this.state.nextHandAt = null;
+    if (!this.state.hand) {
+      this.state.nextHandAt = null;
+      this.state.waitUntil = null;
+    }
     this.maybeStart(now);
   }
 
@@ -574,12 +607,14 @@ export class Table {
       this.progress(now);
       return;
     }
-    this.maybeStart(now);
+    this.maybeStart(now, online);
   }
 
-  nextWake(): number | null {
+  /** `now` tells whether nextHandAt has passed: then the table only waits for a show-or-muck choice. */
+  nextWake(now = -Infinity): number | null {
     const s = this.state;
-    const wakes = [s.hand ? (s.hand.pausedAt === null ? s.hand.deadline : null) : s.running ? s.nextHandAt : null];
+    const between = s.nextHandAt !== null && now >= s.nextHandAt && s.waitUntil !== null ? s.waitUntil : s.nextHandAt;
+    const wakes = [s.hand ? (s.hand.pausedAt === null ? s.hand.deadline : null) : s.running ? between : null];
     if (s.running) wakes.push(this.tournament?.levelEndsAt ?? null);
     const due = wakes.filter((w): w is number => w !== null);
     return due.length ? Math.min(...due) : null;
@@ -625,10 +660,12 @@ export class Table {
     return out;
   }
 
-  private maybeStart(now: number): void {
+  private maybeStart(now: number, online?: ReadonlySet<string>): void {
     const s = this.state;
     if (!s.running || s.hand) return;
     if (s.nextHandAt !== null && now < s.nextHandAt) return;
+    if (s.waitUntil !== null && now < s.waitUntil && waitingFor(this.state, online).length) return;
+    s.waitUntil = null;
     const t = this.started();
     if (t) {
       this.levelUp(now);
@@ -705,9 +742,11 @@ export class Table {
       folded: h.players.filter((p) => p.folded).map((p) => p.userId),
       rabbit: h.rest,
       rabbitFor: [],
+      deciding: [],
     };
     s.hand = null;
     s.nextHandAt = now + HAND_PAUSE_MS;
+    s.waitUntil = now + HAND_WAIT_MS;
     this.finished.push(h);
     for (const m of Object.values(s.members)) {
       if (m.kicked) {
@@ -722,6 +761,10 @@ export class Table {
     }
     const t = this.started();
     if (t) this.eliminate(t, h, now);
+    s.lastHand.deciding = h.players
+      .filter((p) => !p.folded && s.members[p.userId]?.seat != null)
+      .filter((p) => (h.result!.shown[p.userId]?.length ?? 0) < p.hole.length)
+      .map((p) => p.userId);
   }
 
   private eliminate(t: Tournament, h: HandState, now: number): void {
@@ -753,5 +796,6 @@ export class Table {
     t.levelLeftMs = null;
     s.running = false;
     s.nextHandAt = null;
+    s.waitUntil = null;
   }
 }
