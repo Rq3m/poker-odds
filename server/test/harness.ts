@@ -1,4 +1,5 @@
 import { expect } from 'vitest';
+import type { Variant } from '../../src/engine/variants.ts';
 import type { Random } from '../src/random.ts';
 import { Room, type Peer } from '../src/room.ts';
 import { createTable } from '../src/table.ts';
@@ -26,9 +27,9 @@ export class Harness {
   readonly clients = new Map<string, Client>();
   now = 0;
 
-  constructor(random: Random | number = 5) {
+  constructor(random: Random | number = 5, variant?: Variant) {
     this.room = new Room(
-      createTable({ id: 'tbl', creatorId: 'c', creatorName: 'Host', smallBlind: 5, bigBlind: 10, now: 0 }),
+      createTable({ id: 'tbl', creatorId: 'c', creatorName: 'Host', variant, smallBlind: 5, bigBlind: 10, now: 0 }),
       typeof random === 'number' ? seeded(random) : random,
     );
   }

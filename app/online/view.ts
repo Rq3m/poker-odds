@@ -1,15 +1,30 @@
 import { fromCode } from '../../src/engine/cards.ts';
-import { categoryOf, evaluate } from '../../src/engine/evaluator.ts';
 import type { Query } from '../../src/engine/parser.ts';
 import { DEFAULT_STYLE } from '../../src/engine/ranges.ts';
+import type { Variant } from '../../src/engine/variants.ts';
 import { Latest } from '../hand.ts';
 import type { Request, Response } from '../worker.ts';
 import { Connection, type SocketLike } from './connection.ts';
 import { avatar, esc, face } from './draw.ts';
 import { readEnv, type OnlineEnv } from './env.ts';
 import { mountFelt, setCard } from './felt.ts';
-import { handLabel } from './label.ts';
 import { BACKS, FELTS, LOOK_KEY, parseLook, type Look } from './look.ts';
+import {
+  RANKS_NOTE,
+  RANKS_SUB,
+  VARIANT_INFO,
+  bombFrame,
+  bombSettings,
+  holeCount,
+  isVariant,
+  madeHand,
+  rankRowOf,
+  rankRows,
+  variantBadge,
+  variantOf,
+  variantPicker,
+} from './modes.ts';
+import './modes.css';
 import { PRE_LABEL, arm, armedFrame, canPreAct, stillArmed, type Armed, type PreAction } from './preact.ts';
 import type { ClientFrame, TableInfo, TableView } from './protocol.ts';
 import { stepsBetween } from './scene.ts';
@@ -74,18 +89,6 @@ const BLIND_PRESETS: [number, number][] = [
   [25, 50],
 ];
 const ISSUE_BB = [50, 100, 200];
-const RANKS: [string, string, string, number][] = [
-  ['Роял-флеш', 'от туза до десятки одной масти', 'Ah Kh Qh Jh Th', 5],
-  ['Стрит-флеш', 'пять подряд одной масти', '9s 8s 7s 6s 5s', 5],
-  ['Каре', 'четыре одного достоинства', 'Qc Qd Qh Qs 4d', 4],
-  ['Фулл-хаус', 'тройка и пара', 'Kd Ks Kc 7h 7s', 5],
-  ['Флеш', 'пять одной масти', 'Ad Jd 8d 6d 2d', 5],
-  ['Стрит', 'пять подряд', 'Tc 9d 8h 7s 6c', 5],
-  ['Тройка', 'три одного достоинства', '8h 8d 8s Kc 2d', 3],
-  ['Две пары', 'две пары разных достоинств', 'Jc Jh 4s 4d As', 4],
-  ['Пара', 'две одного достоинства', 'Ts Th Ac 9d 3h', 2],
-  ['Старшая карта', 'ничего не собралось', 'Ad Qs 9c 6h 3d', 1],
-];
 
 const playersWord = (n: number) => {
   const d = n % 10;
@@ -147,7 +150,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   const dockEl = region('dock');
   const mineEl = dockEl.querySelector<HTMLElement>('.mine')!;
   const holeEl = dockEl.querySelector<HTMLButtonElement>('.hole')!;
-  const holeCards = [...holeEl.querySelectorAll<HTMLElement>('.cw')];
+  let holeCards = [...holeEl.querySelectorAll<HTMLElement>('.cw')];
   const minfoEl = region('minfo');
   const actsEl = region('acts');
   const toastEl = region('toast');
@@ -192,6 +195,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     small: '5',
     big: '10',
     helper: true,
+    variant: 'holdem' as Variant,
     code: '',
     blindsSmall: '',
     blindsBig: '',
@@ -205,6 +209,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   const waiting = new Map<number, (odds: number[][]) => void>();
   let oddsId = 0;
   let equity: { key: string; value: number | null; vs: number } = { key: '', value: null, vs: 0 };
+  let variantJob = 0;
 
   function getWorker(): Worker {
     if (worker) return worker;
@@ -215,6 +220,11 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         waiting.get(r.id)?.(r.odds);
         waiting.delete(r.id);
         return;
+      }
+      if (r.kind === 'variant') {
+        if (r.id !== variantJob) return;
+        equity = { ...equity, value: r.equity };
+        return renderDock();
       }
       const { fresh, next } = jobs.settle(r.id);
       if (next) worker!.postMessage({ id: next.id, kind: 'random', query: next.job } satisfies Request);
@@ -234,7 +244,13 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       new Promise((resolve) => {
         const id = --oddsId;
         waiting.set(id, resolve);
-        getWorker().postMessage({ id, kind: 'odds', hands: hands.map((h) => h.map(fromCode)), boards: boards.map((b) => b.map(fromCode)) } satisfies Request);
+        getWorker().postMessage({
+          id,
+          kind: 'odds',
+          variant: variantOf(os?.table),
+          hands: hands.map((h) => h.map(fromCode)),
+          boards: boards.map((b) => b.map(fromCode)),
+        } satisfies Request);
       }),
     staged: () => renderDock(),
   });
@@ -326,7 +342,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       const res = await api('/tables', {
         method: 'POST',
         headers: { Authorization: `tma ${headerSafe(env.initData!)}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ smallBlind: small, bigBlind: big }),
+        body: JSON.stringify({ smallBlind: small, bigBlind: big, variant: drafts.variant }),
       });
       busy = false;
       if (res.status === 401) return showNotice('unauthorized');
@@ -486,10 +502,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       return `${calc}<h2>Покер</h2>${dev}${sound}`;
     }
     const seated = t.seats.filter(Boolean).length;
-    const link =
-      os!.phase === 'open'
-        ? `${seated} ${playersWord(seated)} · ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}`
-        : '<i class="spin"></i>переподключаюсь…';
+    const who = variantBadge(t) || `${seated} ${playersWord(seated)} · `;
+    const link = os!.phase === 'open' ? `${who}${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}` : '<i class="spin"></i>переподключаюсь…';
     return `${calc}
       <div class="otitle"><b>Стол${t.running ? '' : ' <em>пауза</em>'}</b><span>${link}</span></div>
       ${sound}
@@ -533,7 +547,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       </section>
       ${back}
       <section class="ocard">
-        <p class="lbl">Новый стол · блайнды</p>
+        <p class="lbl">Новый стол · игра</p>
+        ${variantPicker(drafts.variant)}
+        <p class="lbl">Блайнды</p>
         <div class="seg txt">${preset}</div>
         <div class="money">
           <label class="fld"><span>Малый</span><input data-draft="small" inputmode="numeric" autocomplete="off" value="${esc(drafts.small)}" /></label>
@@ -576,6 +592,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       const shown = !t.hand ? t.lastHand?.shown[t.you.userId] : undefined;
       const hole = t.you.hole ?? shown?.cards ?? null;
       const up = !!hole && holeUp(t);
+      fitHole(holeCount(t));
       holeCards.forEach((cw, k) => setCard(cw.firstElementChild as HTMLElement, hole?.[k] ?? null, up));
       holeEl.classList.toggle('none', !hole);
       holeEl.classList.toggle('dim', !!t.hand && me.folded);
@@ -586,12 +603,19 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     paint(actsEl, actsView(t));
   }
 
+  function fitHole(n: number): void {
+    if (holeCards.length === n) return;
+    holeEl.innerHTML = CARD.repeat(n);
+    holeEl.dataset.n = String(n);
+    holeCards = [...holeEl.querySelectorAll<HTMLElement>('.cw')];
+  }
+
   function mineInfo(t: TableView, hole: string[] | null, up: boolean): string {
     const me = t.seats[t.you.seat!]!;
     const stage = felt.stage();
     const board = stage ? stage.board.slice(0, stage.seen) : (t.hand?.board ?? t.lastHand?.board ?? []);
     let label = '';
-    if (hole && up && !(t.hand && me.folded)) label = handLabel([...hole, ...board]);
+    if (hole && up && !(t.hand && me.folded)) label = madeHand(variantOf(t), hole, board);
     else if (hole && !up && t.you.hole) label = 'Нажми, чтобы посмотреть';
     const eq =
       t.helper && t.hand && t.you.hole && up && !me.folded && equity.vs > 0 && !stage
@@ -654,7 +678,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const presets = o.presets
       .map((p) => `<button type="button" class="${p.to === to ? 'on' : ''}" data-do="raise-preset" data-to="${p.to}">${p.label}<small>${chipsText(p.to)}</small></button>`)
       .join('');
-    const verb = to >= o.max ? 'Олл-ин' : o.bet ? 'Ставка' : 'Рейз до';
+    const verb = to >= o.max ? o.top : o.bet ? 'Ставка' : 'Рейз до';
     return `<div class="raise">
       <div class="seg txt presets">${presets}</div>
       <div class="slide">
@@ -691,7 +715,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
            <button class="cta" type="button" data-do="copy" data-text="${t.id}">Скопировать код</button>
          </div>`;
     return `<section class="sheet osheet" role="dialog" aria-modal="true" aria-labelledby="invite-title">
-      ${sheetHead('invite-title', 'Позвать за стол', `Блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)} · до 9 игроков`)}
+      ${sheetHead('invite-title', 'Позвать за стол', `${VARIANT_INFO[variantOf(t)].name} · блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)} · до 9 игроков`)}
       ${body}
     </section>`;
   }
@@ -771,7 +795,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           .join('')}</ul>`
       : '<p class="note">Фишки ещё никому не выдавали</p>';
     return `<section class="sheet osheet tall" role="dialog" aria-modal="true" aria-labelledby="table-title">
-      ${sheetHead('table-title', 'Стол', `код ${t.id} · блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}${t.helper ? ' · подсказка включена' : ''}`)}
+      ${sheetHead('table-title', 'Стол', `${VARIANT_INFO[variantOf(t)].name} · код ${t.id} · блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}${t.helper ? ' · подсказка включена' : ''}`)}
       <div class="sbody">
         <div class="otiles">
           <button type="button" data-do="ranks"><svg><use href="#i-ranks" /></svg>Комбинации</button>
@@ -779,6 +803,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           <button type="button" data-do="look"><svg><use href="#i-felt" /></svg>Вид стола</button>
         </div>
         ${game}
+        ${bombSettings(t)}
         <div class="sgroup"><p class="lbl">Игроки · ${t.members.length}</p><ul class="members">${rows}</ul></div>
         ${seat}
         <div class="sgroup"><p class="lbl">Выдано фишек</p>${log}</div>
@@ -806,20 +831,22 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   }
 
   function ranksView(t: TableView | null): string {
-    const hole = t?.you.hole;
-    const mine = hole && t?.hand && peek.hand === t.hand.id && peek.up ? evaluate([...hole, ...t.hand.board].map(fromCode)) : null;
-    const row = mine === null ? -1 : handLabel([...hole!, ...t!.hand!.board]) === 'Роял-флеш' ? 0 : 9 - categoryOf(mine);
-    const rows = RANKS.map(([name, what, cards, lead], i) => {
-      const faces = cards
-        .split(' ')
-        .map((c, k) => face(c, k < lead ? '' : ' off'))
-        .join('');
-      return `<li class="${i === row ? 'on' : ''}"><span class="rn"><b>${name}</b><small>${i === row ? 'у тебя сейчас' : what}</small></span><span class="rc">${faces}</span></li>`;
-    }).join('');
+    const variant = t ? variantOf(t) : 'holdem';
+    const seen = t?.hand && peek.hand === t.hand.id && peek.up;
+    const row = seen ? rankRowOf(variant, t.you.hole, t.hand!.board) : -1;
+    const rows = rankRows(variant)
+      .map(({ name, what, cards, lead }, i) => {
+        const faces = cards
+          .split(' ')
+          .map((c, k) => face(c, k < lead ? '' : ' off'))
+          .join('');
+        return `<li class="${i === row ? 'on' : ''}"><span class="rn"><b>${name}</b><small>${i === row ? 'у тебя сейчас' : what}</small></span><span class="rc">${faces}</span></li>`;
+      })
+      .join('');
     return `<section class="sheet osheet tall" role="dialog" aria-modal="true" aria-labelledby="ranks-title">
-      ${sheetHead('ranks-title', 'Комбинации', 'Сверху самая сильная. Из 7 карт берутся лучшие 5')}
+      ${sheetHead('ranks-title', variant === 'holdem' ? 'Комбинации' : `Комбинации · ${VARIANT_INFO[variant].name}`, RANKS_SUB[variant])}
       <div class="sbody"><ol class="oranks">${rows}</ol>
-        <p class="note">Если комбинации равны, выигрывает старшая карта в ней, потом кикер. Масти не старше друг друга.</p></div>
+        <p class="note">${RANKS_NOTE[variant]}</p></div>
     </section>`;
   }
 
@@ -882,6 +909,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     if (!t || !t.helper || !t.hand || !hole || !me || me.folded) {
       if (equity.key) {
         equity = { key: '', value: null, vs: 0 };
+        variantJob = 0;
         jobs.drop();
       }
       return;
@@ -890,8 +918,16 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const key = `${t.hand.id}|${hole.join('')}|${t.hand.board.join('')}|${vs}`;
     if (key === equity.key) return;
     jobs.drop();
+    variantJob = 0;
     equity = { key, value: null, vs };
     if (vs === 0) return;
+    const variant = variantOf(t);
+    if (variant !== 'holdem') {
+      variantJob = --oddsId;
+      const frame: Request = { id: variantJob, kind: 'variant', variant, hero: hole.map(fromCode), board: t.hand.board.map(fromCode), opponents: vs };
+      getWorker().postMessage(frame);
+      return;
+    }
     const query: Query = { hero: [fromCode(hole[0]!), fromCode(hole[1]!)], board: t.hand.board.map(fromCode), dead: [], opponents: vs, style: DEFAULT_STYLE };
     const post = jobs.submit(query);
     if (post) getWorker().postMessage({ id: post.id, kind: 'random', query: post.job } satisfies Request);
@@ -928,7 +964,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
 
   function setRaise(value: number, o: RaiseOptions): void {
     raiseTo = snapRaise(value, o);
-    const verb = raiseTo >= o.max ? 'Олл-ин' : o.bet ? 'Ставка' : 'Рейз до';
+    const verb = raiseTo >= o.max ? o.top : o.bet ? 'Ставка' : 'Рейз до';
     const range = actsEl.querySelector<HTMLInputElement>('[data-raise]');
     if (range && Number(range.value) !== raiseTo) range.value = String(raiseTo);
     actsEl.querySelector('[data-raise-verb]')!.textContent = verb;
@@ -1006,6 +1042,14 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         drafts.small = d.s!;
         drafts.big = d.b!;
         return render();
+      case 'variant':
+        if (isVariant(d.v)) drafts.variant = d.v;
+        return render();
+      case 'bomb': {
+        const frame = t && bombFrame(d, t);
+        if (frame) send(frame);
+        return;
+      }
       case 'toggle-helper-draft':
         host.haptic.select();
         drafts.helper = !drafts.helper;
@@ -1157,7 +1201,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       return;
     }
     const key = el.dataset.draft as keyof typeof drafts | undefined;
-    if (!key || key === 'helper') return;
+    if (!key || key === 'helper' || key === 'variant') return;
     drafts[key] = el.value;
     if (key === 'small' || key === 'big') {
       for (const b of root.querySelectorAll<HTMLButtonElement>('[data-do="blinds-preset"]')) {

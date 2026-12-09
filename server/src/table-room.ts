@@ -6,6 +6,7 @@ import { CryptoRandom } from './random.ts';
 import { errorMessage, parseMessage, Room, type Message, type Peer } from './room.ts';
 import { createTable, MAX_SEATS, restore, type TableState } from './table.ts';
 import type { TournamentConfig } from './tournament.ts';
+import type { Variant } from '../../src/engine/variants.ts';
 
 export interface Env {
   TABLES: DurableObjectNamespace<TableRoom>;
@@ -17,6 +18,7 @@ export interface Env {
 export interface TableInfo {
   id: string;
   mode: 'cash' | 'tournament';
+  variant: Variant;
   smallBlind: number;
   bigBlind: number;
   seated: number;
@@ -51,6 +53,7 @@ export class TableRoom extends DurableObject<Env> {
     id: string;
     creatorId: string;
     creatorName: string;
+    variant: Variant;
     smallBlind: number;
     bigBlind: number;
     tournament?: TournamentConfig;
@@ -67,6 +70,7 @@ export class TableRoom extends DurableObject<Env> {
     return {
       id: s.id,
       mode: t ? 'tournament' : 'cash',
+      variant: s.variant,
       smallBlind: s.smallBlind,
       bigBlind: s.bigBlind,
       seated: s.seats.filter(Boolean).length,
