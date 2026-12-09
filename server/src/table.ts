@@ -215,6 +215,8 @@ export function restore(s: TableState): TableState {
 }
 
 export class Table {
+  readonly finished: HandState[] = [];
+
   constructor(
     readonly state: TableState,
     private readonly random: Random,
@@ -706,6 +708,7 @@ export class Table {
     };
     s.hand = null;
     s.nextHandAt = now + HAND_PAUSE_MS;
+    this.finished.push(h);
     for (const m of Object.values(s.members)) {
       if (m.kicked) {
         this.remove(m, now);

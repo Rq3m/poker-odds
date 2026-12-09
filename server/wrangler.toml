@@ -6,9 +6,17 @@ compatibility_date = "2026-11-01"
 name = "TABLES"
 class_name = "TableRoom"
 
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "Ledger"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["TableRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Ledger"]
 
 [vars]
 BOT_NAME = "TERN_TUAPSE_BOT"

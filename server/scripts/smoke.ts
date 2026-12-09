@@ -290,4 +290,40 @@ check(sState.hand.bomb === null && sState.hand.actions.map((x: any) => x.action)
 for (const p of [sh, sa]) p.ws.close();
 console.log(`short deck table ${sid}: all good`);
 
+const asUser = (n: string, name = `Player${n}`) => ({ Authorization: `tma dev:${n}:${name}`, 'Content-Type': 'application/json' });
+const memory = async (path: string, user = '2', init: RequestInit = {}) => {
+  const res = await fetch(`${base}/memory${path}`, { ...init, headers: asUser(user) });
+  return { status: res.status, body: (await res.json()) as any };
+};
+check((await fetch(`${base}/memory/tables`)).status === 401, 'memory needs initData');
+let mine: any[] = [];
+for (let i = 0; i < 40 && ![id, oid].every((tid) => mine.some((t) => t.id === tid && t.hands >= 1)); i++) {
+  mine = (await memory('/tables')).body.tables;
+  await sleep(100);
+}
+check(mine.some((t) => t.id === id && t.players.length === 3), 'the ledger lists a played table with its players');
+check(mine.some((t) => t.id === oid && t.variant === 'omaha' && t.hands >= 1), 'an Omaha bomb pot is recorded');
+check((await memory(`/tables/${oid}/hands/1/share`)).body.text.startsWith('Раздача №1 · омаха 5/10'), 'Omaha share text');
+const stats = (await memory('/stats?users=1,2,3')).body.players;
+check(stats.every((p: any) => p.hands >= 1 && p.vpip !== null), 'stats for everyone at the table');
+const rating = (await memory('/rating')).body;
+check(
+  ['1', '2', '3'].every((u) => rating.allTime.some((r: any) => r.id === u)) &&
+    rating.allTime.reduce((x: number, r: any) => x + r.net, 0) === 0,
+  'rating among friends',
+);
+const shared = (await memory(`/tables/${id}/hands/1/share`)).body;
+check(shared.text.startsWith('Раздача №1') && shared.text.includes('Борд:'), 'share text of the first hand');
+check((await memory('/achievements')).body.catalogue.length > 0, 'achievements answer');
+check((await memory(`/tables/${id}/standing`, '2', { method: 'POST', body: '{"title":"Пятница"}' })).status === 403, 'only the creator marks a standing table');
+check((await memory(`/tables/${id}/standing`, '1', { method: 'POST', body: '{"title":"Пятница"}' })).status === 200, 'the creator marks a standing table');
+const reopened = await memory(`/tables/${id}/reopen`, '1', { method: 'POST' });
+check(reopened.status === 201 && reopened.body.name === 'Пятница', 'a standing table reopens');
+const again = new Player('1', reopened.body.id);
+await again.open();
+const seeded = await again.until((m) => m.t === 'state');
+check(['2', '3'].every((u) => seeded.table.members.some((m: any) => m.userId === u)), 'the reopened table has the same players');
+again.ws.close();
+console.log(`memory: all good`);
+
 export {};
