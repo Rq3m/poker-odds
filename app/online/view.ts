@@ -9,6 +9,8 @@ import { avatar, esc, face } from './draw.ts';
 import { readEnv, type OnlineEnv } from './env.ts';
 import { mountFelt, setCard } from './felt.ts';
 import { BACKS, FELTS, LOOK_KEY, parseLook, type Look } from './look.ts';
+import { userIdOf } from './memory.ts';
+import { isMemorySheet, mountMemory, type MemorySheet } from './memory-view.ts';
 import {
   RANKS_NOTE,
   RANKS_SUB,
@@ -78,7 +80,7 @@ export interface OnlineApi {
 }
 
 type Notice = 'noServer' | 'noTelegram' | 'offline' | 'notFound' | 'unauthorized';
-type Sheet = 'invite' | 'table' | 'look' | 'ranks' | 'evening';
+type Sheet = 'invite' | 'table' | 'look' | 'ranks' | 'evening' | MemorySheet;
 
 const LAST_KEY = 'poker-online:last-table';
 const EVENING_KEY = 'poker-online:evening';
@@ -255,6 +257,24 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     staged: () => renderDock(),
   });
 
+  const memory = mountMemory({
+    root,
+    server: env.server,
+    auth: () => (env.initData ? `tma ${headerSafe(env.initData)}` : null),
+    me: () => os?.me?.userId ?? userIdOf(env.initData),
+    haptic: host.haptic,
+    cheer: () => {
+      buzz.win();
+      sounds.win();
+    },
+    flash: (text) => flash(text),
+    redraw: () => render(),
+    sheet: () => sheet,
+    openSheet: (name) => openSheet(name),
+    table: () => (notice ? null : (os?.table ?? null)),
+    join: (id) => void join(id),
+  });
+
   /* ---------- server ---------- */
 
   async function api(path: string, init?: RequestInit): Promise<globalThis.Response> {
@@ -367,6 +387,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     wasMyTurn = false;
     armed = null;
     felt.reset();
+    memory.reset();
   }
 
   function send(frame: ClientFrame): void {
@@ -395,6 +416,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   }
 
   function onState(t: TableView): void {
+    memory.state(t);
     if (setup && t.you.isCreator) {
       if (t.helper !== setup.helper) send({ t: 'helper', on: setup.helper });
       if (t.you.seat === null) {
@@ -469,7 +491,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
 
   function renderSheet(): void {
     const t = os?.table ?? null;
-    const needsTable = sheet !== 'evening' && sheet !== 'look' && sheet !== 'ranks';
+    const needsTable = isMemorySheet(sheet) ? memory.needsTable(sheet) : sheet !== 'evening' && sheet !== 'look' && sheet !== 'ranks';
     const show = !!sheet && (!needsTable || (!!t && !notice));
     sheetEl.hidden = !show;
     if (!show) {
@@ -479,8 +501,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     }
     const active = document.activeElement;
     if (active instanceof HTMLInputElement && sheetEl.contains(active)) return;
-    const body =
-      sheet === 'invite'
+    const body = isMemorySheet(sheet)
+      ? memory.view(sheet, t)
+      : sheet === 'invite'
         ? inviteView(t!)
         : sheet === 'table'
           ? tableSheetView(t!)
@@ -545,7 +568,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         <h3>Покер со своими</h3>
         <p>До девяти за столом. Фишки ненастоящие, их раздаёт тот, кто создал стол.</p>
       </section>
-      ${back}
+      ${memory.hasTables() ? '' : back}
+      ${memory.lobby()}
       <section class="ocard">
         <p class="lbl">Новый стол · игра</p>
         ${variantPicker(drafts.variant)}
@@ -670,7 +694,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     }
     if (t.hand && me.inHand && !me.folded) return quiet(me.allIn ? 'Ты олл-ин, ждём вскрытия' : 'Ждём свой ход');
     if (t.hand) return quiet('Ждём следующую раздачу');
-    return `<div class="quietrow"><p data-clock="status">${esc(statusLine(t, Date.now(), os!.skew))}</p></div>`;
+    return `<div class="quietrow"><p data-clock="status">${esc(statusLine(t, Date.now(), os!.skew))}</p>${memory.shareButton(t)}</div>`;
   }
 
   function raiseView(o: RaiseOptions): string {
@@ -801,6 +825,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           <button type="button" data-do="ranks"><svg><use href="#i-ranks" /></svg>Комбинации</button>
           <button type="button" data-do="evening"><svg><use href="#i-hist" /></svg>Итоги вечера</button>
           <button type="button" data-do="look"><svg><use href="#i-felt" /></svg>Вид стола</button>
+          ${memory.tiles()}
         </div>
         ${game}
         ${bombSettings(t)}
@@ -981,7 +1006,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   }
 
   function closeSheet(): void {
-    sheet = null;
+    sheet = isMemorySheet(sheet) ? memory.back(sheet) : null;
     issueFor = null;
     (document.activeElement as HTMLElement | null)?.blur?.();
     render();
