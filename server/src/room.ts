@@ -130,6 +130,8 @@ export class Room {
         return t.setHelper(userId, m.on);
       case 'rules':
         return t.setRules(userId, { straddle: m.straddle, runItTwice: m.runItTwice });
+      case 'bomb':
+        return t.setBomb(userId, { next: m.next, every: m.every, blinds: m.blinds });
       case 'group':
         return t.setGroup(userId, m.link);
       case 'start':

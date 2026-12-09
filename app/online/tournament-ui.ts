@@ -1,4 +1,6 @@
+import type { Variant } from '../../src/engine/variants.ts';
 import { avatar, esc } from './draw.ts';
+import { variantOf, variantPicker } from './modes.ts';
 import type { ClientFrame, StandingView, TableView, TournamentView } from './protocol.ts';
 import type { Sounds } from './sound.ts';
 import { chipsText, nameOf, screenOrder } from './state.ts';
@@ -38,7 +40,9 @@ export interface TournamentDeps {
   /** The felt has finished playing the last hand. */
   idle(): boolean;
   /** Makes a table on the server; null when it failed and the user was told why. */
-  create(body: { tournament: TournamentBody }): Promise<string | null>;
+  create(body: { variant: Variant; tournament: TournamentBody }): Promise<string | null>;
+  /** The game picked in the lobby, shared with the table form. */
+  variant(): Variant;
   /** Opens a table and takes a free seat. */
   enter(tableId: string): void;
   lobby(): void;
@@ -173,6 +177,7 @@ export function mountTournament(deps: TournamentDeps): TournamentUi {
     return `<section class="ocard tcard">
       <p class="lbl">Новый турнир</p>
       <p class="tlead">Всем одинаковый стек, блайнды растут, играем до последнего</p>
+      ${variantPicker(deps.variant())}
       <div class="seg txt">${stacks}</div>
       <label class="fld"><span>Стартовый стек</span><input data-tdraft="stack" inputmode="numeric" autocomplete="off" value="${esc(draft.stack)}" /></label>
       <div class="seg txt tkinds">${kinds}</div>
@@ -191,7 +196,7 @@ export function mountTournament(deps: TournamentDeps): TournamentUi {
     }
     creating = true;
     deps.render();
-    const id = await deps.create({ tournament: r.body });
+    const id = await deps.create({ variant: deps.variant(), tournament: r.body });
     creating = false;
     if (id) deps.enter(id);
     else deps.render();
@@ -588,7 +593,7 @@ export function mountTournament(deps: TournamentDeps): TournamentUi {
     if (tv.next) return deps.enter(tv.next.table);
     wantNext = true;
     deps.render();
-    const id = await deps.create({ tournament: rematchBody(tv) });
+    const id = await deps.create({ variant: variantOf(t), tournament: rematchBody(tv) });
     if (!id) {
       wantNext = false;
       return deps.render();

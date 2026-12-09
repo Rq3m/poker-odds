@@ -14,12 +14,12 @@ Local runs only: with `DEV_AUTH=1` in the env, `dev:<id>:<name>` is accepted in 
 
 | Request | Answer |
 |---|---|
-| `POST /tables`, header `Authorization: tma <initData>`, body `{ "smallBlind": 5, "bigBlind": 10 }` (defaults 1 / 2; whole numbers, 1 ≤ small ≤ big ≤ 1 000 000) | `201 { "id": "k3m9x2pq7a" }`. The caller is the table's creator. The id is the invite link's `startapp` value. |
-| `POST /tables` with `{ "tournament": { … } }` | A tournament table, see [Tournament](#tournament). `smallBlind` / `bigBlind` are ignored; the first level sets them. Bad settings: `400 { "error": "bad_tournament" }`. |
-| `GET /tables/:id` | `200 { id, mode, smallBlind, bigBlind, seated, maxSeats, tournament }`, or `404`. No auth: enough for a lobby card before joining. `mode` is `"cash"` or `"tournament"`; `tournament` is `null` for cash, else `{ status: "registering" \| "running" \| "finished", startingStack, entrants }` (`entrants` = seated players while registering). |
+| `POST /tables`, header `Authorization: tma <initData>`, body `{ "variant": "omaha", "smallBlind": 5, "bigBlind": 10 }` (blinds default 1 / 2; whole numbers, 1 ≤ small ≤ big ≤ 1 000 000) | `201 { "id": "k3m9x2pq7a" }`. The caller is the table's creator. The id is the invite link's `startapp` value. `variant`: `"holdem"` (default), `"omaha"` or `"shortdeck"`, see [Variants](#variants); fixed for the life of the table. Anything else: `400 { "error": "bad_variant" }`. |
+| `POST /tables` with `{ "tournament": { … } }` | A tournament table, see [Tournament](#tournament). `variant` works the same; `smallBlind` / `bigBlind` are ignored, the first level sets them. Bad settings: `400 { "error": "bad_tournament" }`. |
+| `GET /tables/:id` | `200 { id, mode, variant, smallBlind, bigBlind, seated, maxSeats, tournament }`, or `404`. No auth: enough for a lobby card before joining. `mode` is `"cash"` or `"tournament"`; `tournament` is `null` for cash, else `{ status: "registering" \| "running" \| "finished", startingStack, entrants }` (`entrants` = seated players while registering). |
 | `GET /tables/:id/ws` with `Upgrade: websocket` | the table's socket, see below. `404` for an unknown table. |
 
-Errors: `{ "error": "unauthorized" | "bad_blinds" | "bad_tournament" | "bad_message" | "not_found" | "method_not_allowed" }`. CORS is open (`*`); auth is in the header, not in cookies.
+Errors: `{ "error": "unauthorized" | "bad_blinds" | "bad_variant" | "bad_tournament" | "bad_message" | "not_found" | "method_not_allowed" }`. CORS is open (`*`); auth is in the header, not in cookies.
 
 ## WebSocket
 
@@ -37,9 +37,9 @@ After every change the server sends each connected user `{"t":"state","table":{�
 | `{"t":"sit","seat":0..8}` | anyone | `seat_taken`, `already_seated`, `bad_seat` |
 | `{"t":"leave"}` | seated | Folds a live hand at once; the seat is freed when the hand ends. Chips stay with the player at this table. |
 | `{"t":"sitOut"}` / `{"t":"sitIn"}` | seated | «Отошёл»: keeps the seat, not dealt from the next hand until `sitIn`. See [missed blind](#sitting-out-and-the-missed-blind). |
-| `{"t":"act","action":"fold"\|"check"\|"call"\|"bet"\|"raise"\|"allin","amount":n}` | player to act | `amount` (for `bet`/`raise`) is the total the player's bet on this street becomes ("raise to"). `bet` and `raise` are the same thing. `paused` while the table is paused. |
+| `{"t":"act","action":"fold"\|"check"\|"call"\|"bet"\|"raise"\|"allin","amount":n}` | player to act | `amount` (for `bet`/`raise`) is the total the player's bet on this street becomes ("raise to"). `bet` and `raise` are the same thing. `paused` while the table is paused. At a pot-limit table `allin` is a raise like any other: `amount_too_big` when the stack is more than the pot allows. |
 | `{"t":"runTwice","agree":true\|false}` | player in the vote | Answer to the run-it-twice question, see [Run it twice](#run-it-twice). `no_vote`, `not_in_hand`. |
-| `{"t":"show","cards":[0]\|[1]\|[0,1]}` | player dealt into the last hand | Turns up one or both hole cards of `lastHand` (indexes into the player's `hole`). Allowed until the next hand ends; adds to what is already shown. `not_in_hand`, `bad_value`. |
+| `{"t":"show","cards":[0]\|[1]\|[0,1]}` | player dealt into the last hand | Turns up some or all hole cards of `lastHand` (distinct indexes into the player's `hole`: 0–1, at Omaha 0–3). Allowed until the next hand ends; adds to what is already shown. `not_in_hand`, `bad_value`. |
 | `{"t":"rabbit"}` | player who folded in the last hand | Rabbit hunt: the board cards that would have come go to this player only (`you.rabbit`). `not_folded`, `no_rabbit` (the hand reached the river or ran out). |
 | `{"t":"straddle","on":true\|false}` | seated | Post a straddle whenever this player is left of the big blind. Kept until turned off; `straddle_off` when the table rule is off. |
 | `{"t":"start"}` / `{"t":"pause"}` | creator | Start deals at once when two seated players have chips, then a new hand 6 s after each one ends; after a pause it resumes. Pause: between hands nothing more is dealt; in a hand the clock (turn, time bank, vote) stops and nobody may act (`paused`) until `start`, which gives back exactly the time that was left. |
@@ -49,6 +49,7 @@ After every change the server sends each connected user `{"t":"state","table":{�
 | `{"t":"blinds","small":n,"big":n}` | creator | From the next hand. |
 | `{"t":"helper","on":true\|false}` | creator | Equity helper flag for everyone. |
 | `{"t":"rules","straddle":bool,"runItTwice":bool}` | creator | Either field or both. `straddle` (default off) from the next hand; turning it off clears every player's `straddle`. `runItTwice` (default on at a cash table, off at a tournament) from the next vote. |
+| `{"t":"bomb","next":bool,"every":n\|null,"blinds":n}` | creator | Any of the fields, at least one. `next`: mark (or unmark) the next hand as a bomb pot. `every`: 1 … 100, a bomb pot every that many hands, `null` = off (default); setting it starts the count again. `blinds`: 1 … 20, what each player puts in, in big blinds (default 2). Else `bad_value`; at a tournament `cash_only`. See [Bomb pot](#bomb-pot). |
 | `{"t":"group","link":"https://t.me/…"\|null}` | creator | The table's Telegram group, for a «Позвонить в группу» button. `https://t.me/` and up to 128 of `A–Z a–z 0–9 _ + / -`, else `bad_link`; `null` removes it. |
 | `{"t":"chat","text":"…"}`, `{"t":"phrase","id":"…"}`, `{"t":"react","emoji":"…"}`, `{"t":"throw","item":"…","to":"userId"}` | see [Talk](#talk) | |
 
@@ -63,6 +64,8 @@ The frames are the same at a tournament table; what some of them mean there is i
 {
   "id": "k3m9x2pq7a",
   "mode": "cash",                  // "cash" | "tournament"
+  "variant": "holdem",             // "holdem" | "omaha" | "shortdeck", fixed for the table
+  "limit": "no-limit",             // "pot-limit" at Omaha, "no-limit" otherwise
   "creatorId": "123",
   "smallBlind": 5, "bigBlind": 10,
   "helper": false,
@@ -77,6 +80,7 @@ The frames are the same at a tournament table; what some of them mean there is i
   "hand": {                        // null between hands
     "id": 7, "street": "flop", "button": 0, "sbSeat": 1, "bbSeat": 2,
     "ante": 0,                     // posted by every player dealt in, before the blinds; counted in pot, not in bet
+    "bomb": null,                  // bomb pot: what each player put in before the flop; null in a normal hand
     "board": ["Ah", "Tc", "4d"],
     "pot": 60,                     // everything put in this hand, bets on the current street included
     "currentBet": 20,
@@ -87,7 +91,7 @@ The frames are the same at a tournament table; what some of them mean there is i
     "straddleSeat": null,          // seat that posted a straddle this hand
     "runItTwice": null,            // during the vote: { "123": true, "456": null } (null = not answered yet)
     "actions": [{ "seat": 1, "street": "preflop", "action": "sb", "to": 5 }, { "seat": 2, "street": "flop", "action": "bet", "to": 20, "auto": true }]
-  },                               // action: fold check call bet raise allin, blinds sb bb straddle post
+  },                               // action: fold check call bet raise allin, blinds sb bb straddle post bomb
   "lastHand": {                    // the hand that ended last
     "id": 6, "board": ["…"], "byFold": false,
     "pots": [{ "amount": 300, "eligible": ["123", "456"], "winners": ["123"] }],   // main pot first, then side pots
@@ -99,11 +103,12 @@ The frames are the same at a tournament table; what some of them mean there is i
   "issued": [{ "to": "456", "amount": 1000, "at": 1765180000000 }],  // last 30 chip issues (negative: taken or kicked), visible to all
   "tournament": null,              // cash table; for a tournament see below
   "rules": { "straddle": false, "runItTwice": true },
+  "bomb": { "every": null, "blinds": 2, "marked": false, "handsLeft": null },  // see Bomb pot
   "groupLink": null,               // "https://t.me/+…" when the creator set one
   "you": {
     "userId": "123", "isCreator": true, "seat": 0, "chips": 990,
-    "hole": ["Ks", "Kd"],          // only your own cards; null when not dealt in
-    "legal": { "canCheck": false, "toCall": 10, "canRaise": true, "minRaiseTo": 40, "maxRaiseTo": 990 },  // only on your turn, null while paused
+    "hole": ["Ks", "Kd"],          // only your own cards (four at Omaha); null when not dealt in
+    "legal": { "canCheck": false, "toCall": 10, "canRaise": true, "minRaiseTo": 40, "maxRaiseTo": 990 },  // only on your turn, null while paused; maxRaiseTo is the pot-limit cap at Omaha
     "canRabbit": false,            // you folded in lastHand and it ended before the river
     "rabbit": null                 // after a `rabbit` request: the cards that would have come; only you get them
   }
@@ -112,7 +117,9 @@ The frames are the same at a tournament table; what some of them mean there is i
 
 Each seat also has `timeBank` (ms left in the player's time bank), `straddle` (posts a straddle when left of the big blind) and `owesBlind` (will post a big blind on the first hand back).
 
-`category`: 0 high card, 1 pair, 2 two pair, 3 trips, 4 straight, 5 flush, 6 full house, 7 quads, 8 straight flush.
+`category`: 0 high card, 1 pair, 2 two pair, 3 trips, 4 straight, 5 flush, 6 full house, 7 quads, 8 straight flush; `null` until every hole card of the player is shown. The numbers are the same in every variant; at short deck they still order differently (see [Variants](#variants)).
+
+`bomb`: `every` and `blinds` as set with the `bomb` frame, `marked` = the creator marked the next hand, `handsLeft` = hands before the next bomb pot (0: the next hand is one), `null` when none is coming; always `null` at a tournament.
 
 `lastHand.pots[].winners` with a board run twice: everyone who won either half.
 
@@ -130,12 +137,26 @@ Each seat also has `timeBank` (ms left in the player's time bank), `straddle` (p
 ## Rules
 
 - Button moves to the next seated player with chips each hand. Heads-up the button posts the small blind and acts first preflop, last after the flop.
-- No limit. Minimum bet = big blind; minimum raise = the last full raise. A short all-in may be smaller; an all-in that is less than a full raise does not reopen the betting for players who already acted, unless such all-ins add up to a full raise. Nobody may raise when every opponent is all-in.
+- No limit (pot limit at Omaha, see [Variants](#variants)). Minimum bet = big blind; minimum raise = the last full raise. A short all-in may be smaller; an all-in that is less than a full raise does not reopen the betting for players who already acted, unless such all-ins add up to a full raise. Nobody may raise when every opponent is all-in.
 - A short big blind still makes the full big blind the amount to call.
 - The part of a bet nobody called goes back to the bettor before pots are formed. Main and side pots by contribution; folded chips stay in. Ties split; an odd chip goes to the first winner left of the button.
 - When betting is over (all but one all-in) the rest of the board is dealt at once.
 - Turn timer 30 s: auto-check when free, else auto-fold. Two timeouts in a row sit the player out.
 - A player who sits down while a hand runs is dealt in from the next hand, with no blind to post. Players pick a free seat themselves.
+
+### Variants
+
+The creator picks the game when making the table (`variant`); it never changes. Every variant deals from its own deck with the same CSPRNG shuffle, the hole cards one at a time around the table.
+
+- `holdem`: Texas Hold'em, 2 hole cards, 52 cards, no limit.
+- `omaha`: 4 hole cards, 52 cards. A hand is made of exactly two hole cards and exactly three board cards: one spade in hand with four on the board is no flush, a straight or quads on the board alone count for nothing. Pot limit: the most a player may bet or raise to is the current bet + every chip in the middle (all streets, bets on this street and side pots included) + what the player has to call. First in preflop with 5/10 that is 35; with nothing to call on a later street it is the pot. A stack under the cap may go all in. Minimum raise and the short all-in rule are as in no limit.
+- `shortdeck`: 36 cards (six to ace), 2 hole cards, no limit. Triton ranking: trips beat a straight, a flush beats a full house, A-6-7-8-9 is the lowest straight (and straight flush). Blinds work as at Hold'em, as the table sets them; there is no ante-only or button-blind structure.
+
+Showdown, side pots, run it twice, show or muck and rabbit hunt all follow the variant's rules.
+
+### Bomb pot
+
+Cash tables only. The creator marks the next hand (`{"t":"bomb","next":true}`) or sets a bomb pot every N hands (`every`); the count is of hands dealt and starts again after every bomb pot and whenever `every` is changed. In a bomb pot every player dealt in puts `blinds` × big blind (default 2) into the pot before the cards (`"action": "bomb"`, dead money: in `pot`, not in `bet`); no blinds, straddle or missed blind are posted, and a missed blind owed is forgiven. There is no preflop betting: the flop is dealt at once and the first live player left of the button acts, with nothing to call. A stack smaller than the amount puts in what it has and is all in; side pots as usual. If nobody can bet after that (everyone but one all in), the rest of the board runs out at once, with the run-it-twice vote when the rule is on. Pot limit at Omaha: the first bet may be the whole pot.
 
 ### Time bank and disconnects
 
@@ -222,7 +243,7 @@ A new level applies from the next hand; a hand in progress keeps its blinds and 
 | `sitOut` / `sitIn` | After the start a sat-out player is still dealt in: posts blinds and antes, and every turn is played at once (check if free, else fold). Two turn timeouts in a row sit a player out, so a disconnected player is blinded away. `sitIn` returns to normal play. |
 | `start` | Creator. First time: starts the tournament with every seated player (`not_enough_players` if fewer than 2), gives each `startingStack`, starts level 1 and deals at once. After a `pause`: resumes, the level clock runs again. |
 | `pause` | Creator. As at a cash table, and the level clock stops. |
-| `issue`, `blinds` | `cash_only`. Nobody gets chips other than the starting stack; there are no rebuys. |
+| `issue`, `blinds`, `bomb` | `cash_only`. Nobody gets chips other than the starting stack; there are no rebuys. |
 | `take` | `cash_only`. |
 | `kick` | Removes a spectator, or a registered player before the start. A seated player after the start: `cash_only`. |
 | `{"t":"rematch","table":"<id>"}` | Any entrant, after the end. Points everyone at the next tournament: the client creates the table with `POST /tables` first, then sends its id here. The first one sent stays, later ones are ignored. `not_finished` before the end, `forbidden` for someone who did not play, `bad_value` for a malformed id or this table's own; `tournament_only` at a cash table. |
