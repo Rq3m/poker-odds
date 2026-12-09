@@ -54,6 +54,7 @@ function table(seats: (SeatView | null)[], over: Partial<TableView> = {}): Table
   const all = [...seats, ...Array(9 - seats.length).fill(null)];
   return {
     id: 'k3m9x2pq7a',
+    mode: 'cash',
     creatorId: '1',
     smallBlind: 5,
     bigBlind: 10,
@@ -67,6 +68,7 @@ function table(seats: (SeatView | null)[], over: Partial<TableView> = {}): Table
     issued: [],
     rules: { straddle: false, runItTwice: true },
     groupLink: null,
+    tournament: null,
     you: { userId: '1', isCreator: true, seat: 0, chips: 1000, hole: ['Ah', 'Kd'], legal: null, canRabbit: false, rabbit: null },
     ...over,
   };

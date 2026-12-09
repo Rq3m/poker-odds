@@ -48,6 +48,7 @@ const seat = (userId: string): SeatView => ({
 
 const table = (mySeat: number | null): TableView => ({
   id: 'k3m9x2pq7a',
+  mode: 'cash',
   creatorId: '1',
   smallBlind: 5,
   bigBlind: 10,
@@ -61,6 +62,7 @@ const table = (mySeat: number | null): TableView => ({
   issued: [],
   rules: { straddle: false, runItTwice: false },
   groupLink: null,
+  tournament: null,
   you: { userId: '1', isCreator: true, seat: mySeat, chips: 1000, hole: null, legal: null, canRabbit: false, rabbit: null },
 });
 

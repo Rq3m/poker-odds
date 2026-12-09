@@ -108,7 +108,7 @@ export const myTurn = (t: TableView): boolean => t.you.legal !== null && t.hand 
 
 /** Seats in screen order: the viewer's own seat first (bottom), then clockwise. */
 export function screenOrder(t: TableView): number[] {
-  const base = t.you.seat ?? 0;
+  const base = t.you.seat ?? t.you.lookout ?? 0;
   return Array.from({ length: MAX_SEATS }, (_, i) => (base + i) % MAX_SEATS);
 }
 
@@ -263,6 +263,10 @@ export function statusLine(t: TableView, now: number, skew: number): string {
     if (h.toActSeat === t.you.seat) return 'Твой ход';
     return `Ходит ${t.seats[h.toActSeat]?.name ?? 'игрок'}`;
   }
+  const tv = t.tournament;
+  if (tv?.status === 'registering') return t.you.isCreator ? 'Начни турнир, когда все сядут' : 'Ждём старта турнира';
+  if (tv?.status === 'finished') return 'Турнир окончен';
+  if (tv && !t.running) return 'Турнир на паузе';
   if (!t.running && t.lastHand) return 'Пауза';
   if (!t.running) return t.you.isCreator ? 'Выдай фишки и начни игру' : 'Ждём, когда создатель начнёт игру';
   if (t.nextHandAt !== null && readyPlayers(t) >= 2) {
@@ -293,6 +297,12 @@ const ERRORS: Record<string, string> = {
   in_hand: 'Игрок в раздаче, фишки можно выдать после неё',
   bad_blinds: 'Малый блайнд не больше большого, от 1 до 1 000 000',
   bad_value: 'Неверное значение',
+  bad_tournament: 'Такой турнир не собрать, проверь стек и уровни',
+  cash_only: 'В турнире так нельзя',
+  registration_closed: 'Регистрация в турнир закрыта',
+  busted: 'Ты уже выбыл из этого турнира',
+  not_enough_players: 'Для турнира нужны хотя бы двое',
+  tournament_over: 'Турнир уже окончен',
   bad_variant: 'Такой игры нет',
 };
 

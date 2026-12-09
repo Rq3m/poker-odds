@@ -1,4 +1,4 @@
-/** Table sounds, all made on the spot with Web Audio: a card swish, a chip clack, a flip, a chime, a win. */
+/** Table sounds, all made on the spot with Web Audio: a card swish, a chip clack, a flip, a chime, a win, and the tournament cues. */
 export interface Sounds {
   deal(): void;
   chip(): void;
@@ -15,6 +15,12 @@ export interface Sounds {
   /** Something thrown leaves the hand, then lands. */
   whoosh(): void;
   splat(): void;
+  /** Blinds went up. */
+  level(): void;
+  /** A player went out. */
+  bust(): void;
+  /** The tournament has a winner. */
+  fanfare(): void;
   /** iOS lets audio start only inside a tap: call on the first one. */
   unlock(): void;
 }
@@ -121,6 +127,23 @@ export function makeSounds(enabled: () => boolean): Sounds {
       play((t) => {
         hiss(t, 0.16, 700, 240, 0.3);
         ping(t, 150, 0.12, 0.08);
+      }),
+    level: () =>
+      play((t) => {
+        [587.3, 784, 1174.7].forEach((f, i) => ping(t + i * 0.11, f, 0.6, 0.075));
+        hiss(t + 0.22, 0.5, 3000, 9000, 0.05);
+      }),
+    bust: () =>
+      play((t) => {
+        ping(t, 392, 0.4, 0.08, 'triangle');
+        ping(t + 0.16, 311.1, 0.7, 0.08, 'triangle');
+        ping(t + 0.16, 155.6, 0.5, 0.06);
+      }),
+    fanfare: () =>
+      play((t) => {
+        [523.3, 659.3, 784, 1046.5, 1318.5].forEach((f, i) => ping(t + i * 0.09, f, 0.5, 0.07, 'triangle'));
+        [523.3, 784, 1046.5, 1568].forEach((f) => ping(t + 0.55, f, 1.4, 0.05));
+        hiss(t + 0.5, 0.9, 4000, 10000, 0.06);
       }),
   };
 }

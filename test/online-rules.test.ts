@@ -72,6 +72,7 @@ const last = (over: Partial<LastHandView> = {}): LastHandView => ({
 function table(over: Partial<TableView> = {}, seats: (SeatView | null)[] = [seat('1'), seat('2'), seat('3')]): TableView {
   return {
     id: 'k3m9x2pq7a',
+    mode: 'cash',
     creatorId: '1',
     smallBlind: 5,
     bigBlind: 10,
@@ -85,6 +86,7 @@ function table(over: Partial<TableView> = {}, seats: (SeatView | null)[] = [seat
     issued: [],
     rules: { straddle: true, runItTwice: true },
     groupLink: null,
+    tournament: null,
     you: { userId: '1', isCreator: true, seat: 0, chips: 1000, hole: ['Ah', 'Kd'], legal: null, canRabbit: false, rabbit: null },
     ...over,
   };
@@ -295,6 +297,10 @@ describe('creator tools', () => {
     expect(isPaused(between({ running: false }))).toBe(true);
     expect(isPaused(table({ running: false, hand: null }))).toBe(false);
     expect(isPaused(table())).toBe(false);
+    const tv = (status: 'registering' | 'running' | 'paused' | 'finished') => ({ status }) as TableView['tournament'];
+    expect(isPaused(between({ running: false, tournament: tv('paused') }))).toBe(true);
+    expect(isPaused(between({ running: false, tournament: tv('finished') }))).toBe(false);
+    expect(isPaused(table({ running: false, hand: null, tournament: tv('registering') }))).toBe(false);
     expect(statusLine(table({ running: false, hand: hand({ deadline: null, pausedLeft: 12_000 }) }), 0, 0)).toBe('Пауза');
   });
 

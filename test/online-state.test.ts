@@ -67,6 +67,7 @@ function table(over: Partial<TableView> = {}): TableView {
   seats[2] = seat('3', { inHand: true, bet: 10, chips: 990 });
   return {
     id: 'k3m9x2pq7a',
+    mode: 'cash',
     creatorId: '1',
     smallBlind: 5,
     bigBlind: 10,
@@ -80,6 +81,7 @@ function table(over: Partial<TableView> = {}): TableView {
     issued: [],
     rules: { straddle: false, runItTwice: true },
     groupLink: null,
+    tournament: null,
     you: {
       userId: '1',
       isCreator: true,
@@ -173,6 +175,7 @@ describe('table reading', () => {
   it('puts my seat at the bottom and goes round from there', () => {
     expect(screenOrder(table({ you: { ...table().you, seat: 6 } }))).toEqual([6, 7, 8, 0, 1, 2, 3, 4, 5]);
     expect(screenOrder(table({ you: { ...table().you, seat: null } }))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(screenOrder(table({ you: { ...table().you, seat: null, lookout: 4 } }))).toEqual([4, 5, 6, 7, 8, 0, 1, 2, 3]);
   });
 
   it('counts live opponents and knows whose turn it is', () => {

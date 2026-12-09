@@ -152,8 +152,9 @@ export function straddleOffer(t: TableView): { on: boolean } | null {
 
 /* ---------- creator ---------- */
 
-/** Paused by the creator: mid-hand with the clock stopped, or between hands after play began. */
-export const isPaused = (t: TableView): boolean => !t.running && (t.hand !== null || t.lastHand !== null);
+/** Paused by the creator: mid-hand with the clock stopped, or between hands after play began. A tournament not yet started or over is not paused. */
+export const isPaused = (t: TableView): boolean =>
+  !t.running && (t.hand !== null || t.lastHand !== null) && (!t.tournament || t.tournament.status === 'running' || t.tournament.status === 'paused');
 
 /** A member dealt into the hand in progress cannot be given or lose chips until it ends. */
 export function inPlay(t: TableView, userId: string): boolean {

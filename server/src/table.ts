@@ -1,7 +1,7 @@
 import { shuffle } from './deal.ts';
 import { GameError } from './errors.ts';
 import { act, foldOut, startHand, timeout, vote, type ActionKind, type HandResult, type HandState } from './hand.ts';
-import type { Random } from './random.ts';
+import { isTableId, type Random } from './random.ts';
 import type { ChatLine } from './talk.ts';
 import {
   levelMs,
@@ -527,6 +527,16 @@ export class Table {
     this.state.running = true;
     if (!this.state.hand) this.state.nextHandAt = null;
     this.maybeStart(now);
+  }
+
+  /** After the end: any entrant points everyone at a new tournament table; the first one stays. */
+  rematch(by: string, table: unknown): void {
+    const t = this.tournament;
+    if (!t) throw new GameError('tournament_only');
+    if (t.status !== 'finished') throw new GameError('not_finished');
+    if (!t.entrants.includes(by)) throw new GameError('forbidden');
+    if (typeof table !== 'string' || !isTableId(table) || table === this.state.id) throw new GameError('bad_value');
+    t.next ??= { table, by };
   }
 
   pause(by: string, now: number): void {

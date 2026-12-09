@@ -56,6 +56,7 @@ import {
   type RaiseOptions,
 } from './state.ts';
 import { addHand, eveningFor, parseEvening, standings, type Evening } from './summary.ts';
+import { mountTournament } from './tournament-ui.ts';
 
 export interface OnlineHost {
   root: HTMLElement;
@@ -185,7 +186,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   let raiseTo = 0;
   let issueFor: string | null = null;
   let busy = false;
-  let setup: { helper: boolean } | null = null;
+  let setup: { helper?: boolean } | null = null;
   let wasMyTurn = false;
   let armed: Armed | null = null;
   let peek = { hand: -1, up: false };
@@ -276,6 +277,26 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   const rules = mountRules(kit);
   const talk = mountTalk(kit);
   const presence = watchPresence((on) => conn?.send({ t: 'visible', on }));
+  const tour = mountTournament({
+    root,
+    felt: feltEl,
+    sounds,
+    haptic: host.haptic,
+    buzz: { impact: (kind) => tg()?.HapticFeedback?.impactOccurred(kind), notify: (kind) => tg()?.HapticFeedback?.notificationOccurred?.(kind) },
+    skew: () => os?.skew ?? 0,
+    idle: () => felt.idle(),
+    create: post,
+    variant: () => drafts.variant,
+    enter(id) {
+      setup = {};
+      void join(id);
+    },
+    lobby: toLobby,
+    send,
+    flash,
+    render,
+  });
+  const shown = () => (notice ? null : tour.display(os?.table ?? null));
 
   /* ---------- server ---------- */
 
@@ -351,6 +372,24 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     render();
   }
 
+  /** Makes a table; null when it did not work out and the user has been told why. */
+  async function post(body: object): Promise<string | null> {
+    if (!preflight()) return null;
+    try {
+      const res = await api('/tables', {
+        method: 'POST',
+        headers: { Authorization: `tma ${headerSafe(env.initData!)}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (res.status === 401) return showNotice('unauthorized'), null;
+      if (!res.ok) return flash(errorText(((await res.json().catch(() => ({}))) as { error?: string }).error ?? '')), null;
+      return ((await res.json()) as { id: string }).id;
+    } catch {
+      flash('Сервер не отвечает, попробуй ещё раз');
+      return null;
+    }
+  }
+
   async function create(): Promise<void> {
     if (!preflight() || busy) return;
     const small = Number(drafts.small);
@@ -360,23 +399,11 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     }
     busy = true;
     render();
-    try {
-      const res = await api('/tables', {
-        method: 'POST',
-        headers: { Authorization: `tma ${headerSafe(env.initData!)}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ smallBlind: small, bigBlind: big, variant: drafts.variant }),
-      });
-      busy = false;
-      if (res.status === 401) return showNotice('unauthorized');
-      if (!res.ok) return flash(errorText(((await res.json().catch(() => ({}))) as { error?: string }).error ?? ''));
-      const { id } = (await res.json()) as { id: string };
-      setup = { helper: drafts.helper };
-      await join(id);
-    } catch {
-      busy = false;
-      render();
-      flash('Сервер не отвечает, попробуй ещё раз');
-    }
+    const id = await post({ smallBlind: small, bigBlind: big, variant: drafts.variant });
+    busy = false;
+    if (!id) return render();
+    setup = { helper: drafts.helper };
+    await join(id);
   }
 
   function disconnect(): void {
@@ -391,6 +418,16 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     felt.reset();
     rules.reset();
     talk.reset();
+    tour.reset();
+  }
+
+  function toLobby(): void {
+    disconnect();
+    host.write(LAST_KEY, '');
+    notice = null;
+    render();
+    host.changed();
+    summaryAfterLeaving();
   }
 
   function send(frame: ClientFrame): void {
@@ -421,23 +458,28 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const t = os.table;
     if (!t || e.type !== 'frame' || e.frame.t !== 'state') return render();
     const steps = seen && seen.id === t.id && before.phase === 'open' && !document.hidden ? stepsBetween(seen, t) : [];
+    const prev = seen;
     seen = t;
     onState(t);
+    tour.onState(prev, t);
+    if (os?.table !== t) return;
     render();
-    felt.play(steps, t);
+    felt.play(steps, shown() ?? t);
   }
 
   function onState(t: TableView): void {
     rules.state(t);
-    if (setup && t.you.isCreator) {
-      if (t.helper !== setup.helper) send({ t: 'helper', on: setup.helper });
-      if (t.you.seat === null) {
+    if (setup) {
+      if (setup.helper !== undefined && t.you.isCreator && t.helper !== setup.helper) send({ t: 'helper', on: setup.helper });
+      if (t.you.seat === null && (!t.tournament || t.tournament.registrationOpen)) {
         const free = t.seats.findIndex((s) => s === null);
         if (free !== -1) send({ t: 'sit', seat: free });
       }
       setup = null;
-      sheet = 'invite';
-      host.changed();
+      if (t.you.isCreator) {
+        sheet = 'invite';
+        host.changed();
+      }
     }
     if (t.hand && peek.hand !== t.hand.id) peek = { hand: t.hand.id, up: false };
     const mine = myTurn(t);
@@ -487,7 +529,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
 
   function render(): void {
     if (!opened) return;
-    const t = notice ? null : (os?.table ?? null);
+    const t = shown();
     root.dataset.screen = notice ? 'notice' : os ? (t ? 'table' : 'loading') : 'lobby';
     root.dataset.link = os?.phase ?? 'none';
     paint(barEl, barView(t));
@@ -495,6 +537,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     if (t) felt.sync(t, Date.now(), os!.skew);
     rules.sync(t);
     talk.sync(t);
+    tour.sync(t);
     renderDock();
     renderSheet();
     tickClock();
@@ -541,7 +584,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const who = variantBadge(t) || `${seated} ${playersWord(seated)} · `;
     const link = os!.phase === 'open' ? `${who}${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}` : '<i class="spin"></i>переподключаюсь…';
     return `${calc}
-      <div class="otitle"><b>Стол${t.running ? '' : ' <em>пауза</em>'}${t.you.seat === null ? ' <em class="spect">зритель</em>' : ''}</b><span>${link}</span></div>
+      <div class="otitle"><b>${t.tournament ? tour.title(t) : `Стол${t.running ? '' : ' <em>пауза</em>'}`}${t.you.seat === null ? ' <em class="spect">зритель</em>' : ''}</b><span>${link}</span></div>
       ${sound}
       <button class="ib" type="button" data-do="invite" aria-label="Позвать друзей"><svg><use href="#i-invite" /></svg></button>
       <button class="ib" type="button" data-do="menu" aria-label="Стол, игроки и настройки"><svg><use href="#i-menu" /></svg></button>`;
@@ -583,7 +626,10 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         <p>До девяти за столом. Фишки ненастоящие, их раздаёт тот, кто создал стол.</p>
       </section>
       ${back}
-      <section class="ocard">
+      ${tour.lobbySwitch()}
+      ${
+        tour.lobbyCard() ??
+        `<section class="ocard">
         <p class="lbl">Новый стол · игра</p>
         ${variantPicker(drafts.variant)}
         <p class="lbl">Блайнды</p>
@@ -597,7 +643,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           <button type="button" class="switch" role="switch" aria-checked="${drafts.helper}" data-do="toggle-helper-draft" aria-label="Подсказка шансов"><i></i></button>
         </div>
         <button class="cta wide" type="button" data-do="create" ${busy ? 'disabled' : ''}>${busy ? 'Создаю…' : 'Создать стол'}</button>
-      </section>
+      </section>`
+      }
       <section class="ocard">
         <p class="lbl">Стол друга</p>
         <div class="joinrow">
@@ -620,7 +667,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   }
 
   function renderDock(): void {
-    const t = notice ? null : (os?.table ?? null);
+    const t = shown();
     const me = t && t.you.seat !== null ? t.seats[t.you.seat] : null;
     mineEl.hidden = !me;
     if (!t) return paint(actsEl, '');
@@ -683,6 +730,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         ${passive}${raise}
       </div>`;
     }
+    const tq = tour.acts(t);
+    if (tq !== null) return tq;
     const ruled = rules.dock(t);
     if (ruled) return ruled;
     const quiet = (text: string, button = '') => `<div class="quietrow"><p>${text}</p>${button}</div>`;
@@ -754,13 +803,13 @@ export function mountOnline(host: OnlineHost): OnlineApi {
            <button class="cta" type="button" data-do="copy" data-text="${t.id}">Скопировать код</button>
          </div>`;
     return `<section class="sheet osheet" role="dialog" aria-modal="true" aria-labelledby="invite-title">
-      ${sheetHead('invite-title', 'Позвать за стол', `${VARIANT_INFO[variantOf(t)].name} · блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)} · до 9 игроков`)}
+      ${sheetHead('invite-title', t.tournament ? 'Позвать в турнир' : 'Позвать за стол', `${VARIANT_INFO[variantOf(t)].name} · ${t.tournament ? `стек ${chipsText(t.tournament.startingStack)}` : `блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}`} · до 9 игроков`)}
       ${body}
     </section>`;
   }
 
   function tableSheetView(t: TableView): string {
-    const creator = t.you.isCreator;
+    const creator = t.you.isCreator && !t.tournament;
     const me = t.you.seat !== null ? t.seats[t.you.seat] : null;
     const members = [...t.members].sort((a, b) => (a.seat ?? 99) - (b.seat ?? 99));
     const photoOf = (id: string) => t.seats.find((s) => s?.userId === id)?.photo ?? null;
@@ -797,7 +846,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         </li>`;
       })
       .join('');
-    const game = creator
+    const game = t.tournament
+      ? tour.sheet(t)
+      : creator
       ? `<div class="sgroup">
           <p class="lbl">Игра</p>
           <div class="optrow">
@@ -846,7 +897,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         ${rules.settings(t)}
         <div class="sgroup"><p class="lbl">Игроки · ${t.members.length}</p><ul class="members">${rows}</ul></div>
         ${seat}
-        <div class="sgroup"><p class="lbl">Выдано фишек</p>${log}</div>
+        ${t.tournament ? '' : `<div class="sgroup"><p class="lbl">Выдано фишек</p>${log}</div>`}
         <button class="link other" type="button" data-do="lobby">Другой стол</button>
       </div>
     </section>`;
@@ -925,6 +976,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       felt.tickStatus(line);
       for (const el of root.querySelectorAll<HTMLElement>('[data-clock="status"]')) el.textContent = statusLine(t, now, os!.skew);
       rules.tick(t, now, os!.skew);
+      tour.tick(now);
       if (c && c.phase !== 'vote' && myTurn(t)) {
         const s = secondsOf(c);
         if (s <= 5 && s >= 1 && s !== lastTick) {
@@ -933,7 +985,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         }
       }
     }
-    const want = opened && !!t && (c !== null || t.nextHandAt !== null);
+    const want = opened && !!t && (c !== null || t.nextHandAt !== null || tour.ticking(t));
     if (want && !clock) clock = setInterval(tickClock, 250);
     if (!want && clock) {
       clearInterval(clock);
@@ -1072,12 +1124,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         return retryNow();
       case 'lobby':
         host.haptic.select();
-        disconnect();
-        host.write(LAST_KEY, '');
-        notice = null;
-        render();
-        host.changed();
-        return summaryAfterLeaving();
+        return toLobby();
       case 'blinds-preset':
         host.haptic.select();
         drafts.small = d.s!;
@@ -1294,13 +1341,14 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       } else render();
     },
     isOpen: () => opened,
-    hasBack: () => opened && (raising || !!sheet),
+    hasBack: () => opened && (raising || !!sheet || tour.hasBack()),
     back() {
       if (raising) {
         raising = false;
         return renderDock();
       }
-      if (sheet) closeSheet();
+      if (sheet) return closeSheet();
+      tour.back();
     },
     hide() {
       opened = false;

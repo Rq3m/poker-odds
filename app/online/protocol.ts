@@ -105,12 +105,53 @@ export interface YouView {
   canRabbit: boolean;
   /** The board cards that would have come, sent to me alone after I asked. */
   rabbit: string[] | null;
+  /** Set by the client for a player who went out: the seat their view stays turned to. */
+  lookout?: number;
 }
 
 export interface Issued {
   to: string;
   amount: number;
   at: number;
+}
+
+export interface Level {
+  small: number;
+  big: number;
+  ante: number;
+}
+
+export interface StandingView {
+  place: number;
+  userId: string;
+  name: string;
+  photo: string | null;
+  hands: number;
+  /** Null for the winner. */
+  bustedAt: number | null;
+  handId: number | null;
+}
+
+export interface TournamentView {
+  status: 'registering' | 'running' | 'paused' | 'finished';
+  startingStack: number;
+  levels: Level[];
+  levelMinutes: number | null;
+  levelHands: number | null;
+  lateRegLevels: number;
+  registrationOpen: boolean;
+  /** Index in `levels` of the blinds for the next hand. */
+  level: number;
+  levelEndsAt: number | null;
+  levelLeftMs: number | null;
+  levelHandsLeft: number | null;
+  entrants: number;
+  playersLeft: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  /** By place, from the top: busted players as they go out, the winner first at the end. */
+  standings: StandingView[];
+  next: { table: string; by: string } | null;
 }
 
 export interface BombView {
@@ -123,7 +164,7 @@ export interface BombView {
 
 export interface TableView {
   id: string;
-  mode?: 'cash' | 'tournament';
+  mode: 'cash' | 'tournament';
   variant?: Variant;
   limit?: 'no-limit' | 'pot-limit';
   bomb?: BombView;
@@ -140,11 +181,13 @@ export interface TableView {
   issued: Issued[];
   rules: { straddle: boolean; runItTwice: boolean };
   groupLink: string | null;
+  tournament: TournamentView | null;
   you: YouView;
 }
 
 export interface TableInfo {
   id: string;
+  mode: 'cash' | 'tournament';
   variant?: Variant;
   smallBlind: number;
   bigBlind: number;
@@ -201,6 +244,7 @@ export type ClientFrame =
   | { t: 'phrase'; id: string }
   | { t: 'react'; emoji: string }
   | { t: 'throw'; item: string; to: string }
+  | { t: 'rematch'; table: string }
   | { t: 'bomb'; next?: boolean; every?: number | null; blinds?: number };
 
 export const MAX_SEATS = 9;

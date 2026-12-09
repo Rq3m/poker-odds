@@ -138,6 +138,8 @@ export class Room {
         return t.start(userId, now);
       case 'pause':
         return t.pause(userId, now);
+      case 'rematch':
+        return t.rematch(userId, m.table);
       default:
         throw new GameError('unknown_message');
     }
