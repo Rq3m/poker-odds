@@ -1,8 +1,9 @@
 import type { Sounds } from './sound.ts';
 import { avatar, cardParts, esc, stack } from './draw.ts';
 import { VARIANT_INFO, bombTag, holeCount, variantOf } from './modes.ts';
-import { MAX_SEATS, TURN_MS, type TableView } from './protocol.ts';
-import type { Step } from './scene.ts';
+import { MAX_SEATS, type TableView } from './protocol.ts';
+import { clockOf, rabbitCards, runLines, seatNote } from './rules.ts';
+import type { Payout, Step } from './scene.ts';
 import { categoryName, chipsText, nameOf, resultLines, screenOrder, shownPots, signed, statusLine } from './state.ts';
 
 export interface FeltDeps {
@@ -53,6 +54,8 @@ const WIDE: [number, number, number, number][] = [
 const PACE = { deal: 460, dealGap: 115, chip: 480, collect: 560, board: 560, flip: 480, payout: 720, street: 1350, bomb: 1500 };
 /** The server waits only a few seconds after an all-in, so its runout is dealt a little quicker. */
 const RUNOUT = { board: 420, flip: 380 };
+/** Two boards and two payouts have to fit in the same pause. */
+const TWICE = { board: 300, flip: 240, payout: 520 };
 const EASE = 'cubic-bezier(0.25, 0.8, 0.3, 1)';
 const RING = 2 * Math.PI * 30;
 const GOLD = '#e2bd72';
@@ -114,7 +117,8 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     <div class="mid">
       <p class="btag"></p>
       <div class="pot"><span class="stack"></span><span class="potnum"></span></div>
-      <div class="board">${'<span class="slot"><span class="c3"><span class="pc blank"></span><i class="cb"></i></span></span>'.repeat(5)}</div>
+      <div class="board" data-run="1">${'<span class="slot"><span class="c3"><span class="pc blank"></span><i class="cb"></i></span></span>'.repeat(5)}</div>
+      <div class="board b2" data-run="2">${'<span class="slot"><span class="c3"><span class="pc blank"></span><i class="cb"></i></span></span>'.repeat(5)}</div>
       <p class="status" aria-live="polite"></p>
       <ul class="wins"></ul>
     </div>
@@ -130,7 +134,9 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
 
   const seats = [...el.querySelectorAll<HTMLElement>('.seat')];
   const bets = [...el.querySelectorAll<HTMLElement>('.bet')];
-  const slots = [...el.querySelectorAll<HTMLElement>('.board .slot')];
+  const midEl = q('.mid');
+  const slots = [...el.querySelectorAll<HTMLElement>('.board:not(.b2) .slot')];
+  const slots2 = [...el.querySelectorAll<HTMLElement>('.board.b2 .slot')];
   const potEl = q('.pot');
   const potStack = q('.pot .stack');
   const potNum = q('.potnum');
@@ -244,6 +250,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
           'seat',
           me && 'me',
           turn && 'turn',
+          turn && h.timeBank && 'bank',
           s.inHand && s.folded && !result && 'folded',
           (s.sittingOut || !s.online) && 'away',
           won && 'won',
@@ -265,15 +272,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
       text(q('.nm', node), s.name);
       text(q('.ck', node), (s.allIn && h) || staged?.hands.has(seat) ? 'олл-ин' : chipsText(s.chips));
       const shown = result ? lastHand!.shown[s.userId] : undefined;
-      const note = shown
-        ? categoryName(shown.category)
-        : s.inHand && s.folded && h
-          ? 'пас'
-          : !s.online
-            ? 'не в сети'
-            : s.sittingOut
-              ? 'отошёл'
-              : '';
+      const note = shown && shown.category !== null ? categoryName(shown.category) : s.inHand && s.folded && h ? 'пас' : seatNote(t, seat);
       text(q('.note', node), note);
       const odds = staged?.odds?.get(staged.seen)?.[[...staged.hands.keys()].indexOf(seat)];
       const oddsEl = q('.odds', node);
@@ -296,11 +295,18 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     });
 
     const board = staged ? staged.board.slice(0, staged.shown) : (h?.board ?? lastHand?.board ?? []);
-    slots.forEach((slot, i) => {
-      const code = board[i] ?? null;
-      slot.classList.toggle('on', !!code);
-      setCard(slot.firstElementChild as HTMLElement, code, true);
-    });
+    const runs = result ? lastHand!.runs : null;
+    const rabbit = result ? rabbitCards(t) : null;
+    const lay = (row: HTMLElement[], cards: string[], ghost: string[] | null) =>
+      row.forEach((slot, i) => {
+        const code = cards[i] ?? ghost?.[i - cards.length] ?? null;
+        slot.classList.toggle('on', !!code);
+        slot.classList.toggle('rabbit', !!code && i >= cards.length);
+        setCard(slot.firstElementChild as HTMLElement, code, true);
+      });
+    lay(slots, runs ? runs[0]!.board : board, rabbit);
+    lay(slots2, runs?.[1]?.board ?? [], null);
+    midEl.classList.toggle('twice', !!runs);
 
     if (h) {
       const bet = t.seats.reduce((sum, s) => sum + (s?.bet ?? 0), 0);
@@ -324,7 +330,15 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
 
     put(
       winsEl,
-      result
+      runs
+        ? runLines(lastHand)
+            .map((r) => {
+              const who = r.winners.map((id) => esc(id === t.you.userId ? 'Ты' : nameOf(t, id)));
+              const verb = who.length > 1 ? 'делят' : who[0] === 'Ты' ? 'забираешь' : 'забирает';
+              return `<li><i>${r.run + 1}</i><b>${who.join(' и ')}</b> ${verb} ${chipsText(r.amount)}</li>`;
+            })
+            .join('')
+        : result
         ? resultLines(t)
             .map((r) => {
               const who = r.winners.map((id) => esc(id === t.you.userId ? 'Ты' : nameOf(t, id)));
@@ -345,9 +359,11 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     syncRing(t, now, skew);
   }
 
+  /** The 30 s ring runs gold into red; the time bank after it is a second ring, gold all the way. */
   function syncRing(t: TableView, now: number, skew: number): void {
     const h = t.hand;
-    const key = h && h.deadline !== null && h.toActSeat !== null ? `${h.id}:${h.toActSeat}:${h.deadline}:${order.indexOf(h.toActSeat)}` : '';
+    const clock = clockOf(t, skew, now);
+    const key = h && clock && clock.phase !== 'vote' ? `${h.id}:${h.toActSeat}:${h.deadline}:${clock.phase}:${order.indexOf(h.toActSeat!)}` : '';
     if (key === turnKey) return;
     turnKey = key;
     ring?.cancel();
@@ -356,17 +372,20 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     const at = order.indexOf(h!.toActSeat!);
     const circle = q('.ring circle', seats[at]!) as unknown as SVGCircleElement;
     circle.style.strokeDasharray = `${RING}`;
-    const left = Math.max(0, Math.min(TURN_MS, h!.deadline! + skew - now));
-    ring = circle.animate(
-      [
-        { strokeDashoffset: 0, stroke: GOLD, offset: 0 },
-        { stroke: GOLD, offset: 0.72 },
-        { stroke: HURRY, offset: 0.8 },
-        { strokeDashoffset: -RING, stroke: HURRY, offset: 1 },
-      ],
-      { duration: TURN_MS, fill: 'forwards', easing: 'linear' },
-    );
-    ring.currentTime = TURN_MS - left;
+    const frames =
+      clock!.phase === 'bank'
+        ? [
+            { strokeDashoffset: 0, stroke: GOLD },
+            { strokeDashoffset: -RING, stroke: GOLD },
+          ]
+        : [
+            { strokeDashoffset: 0, stroke: GOLD, offset: 0 },
+            { stroke: GOLD, offset: 0.72 },
+            { stroke: HURRY, offset: 0.8 },
+            { strokeDashoffset: -RING, stroke: HURRY, offset: 1 },
+          ];
+    ring = circle.animate(frames, { duration: clock!.total, fill: 'forwards', easing: 'linear' });
+    ring.currentTime = clock!.total - clock!.left;
   }
 
   /* ---------- motion ---------- */
@@ -583,21 +602,24 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
         case 'payout':
           at = payout(s.pots, t, pot, at);
           break;
+        case 'twice':
+          at = twice(s, t, deck, at);
+          break;
       }
     }
     busyUntil = now + at;
   }
 
-  function dealBoard(from: number, count: number, deck: Point, at: number, pace: { board: number; flip: number } = PACE): number {
+  function dealBoard(from: number, count: number, deck: Point, at: number, pace: { board: number; flip: number } = PACE, row = slots): number {
     if (from === 0 && count >= 3) {
-      [-10, 0, 10].forEach((rotate, k) => flyIn(slots[k]!, { x: deck.x + (k - 1) * 8, y: deck.y }, at, pace.board, { rotate, fade: true }));
+      [-10, 0, 10].forEach((rotate, k) => flyIn(row[k]!, { x: deck.x + (k - 1) * 8, y: deck.y }, at, pace.board, { rotate, fade: true }));
       after(at, deps.sounds.deal);
       at += pace.board + 140;
       from = 3;
       count -= 3;
     }
     for (let k = 0; k < count; k++) {
-      const slot = slots[from + k]!;
+      const slot = row[from + k]!;
       flyIn(slot, deck, at, pace.board, { fade: true });
       flip(slot.firstElementChild as HTMLElement, at + pace.board * 0.7, pace.flip);
       after(at, deps.sounds.deal);
@@ -607,24 +629,42 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     return at;
   }
 
-  function payout(pots: { seat: number; amount: number }[][], t: TableView, pot: Point, at: number): number {
+  function payout(pots: Payout[][], t: TableView, pot: Point, at: number, o: { pace?: number; last?: boolean } = {}): number {
+    const pace = o.pace ?? PACE.payout;
     const mine = t.you.seat;
     let mineWon = false;
     pots.forEach((p) => {
       p.forEach((w) => {
         const node = seatNode(w.seat);
         if (!node) return;
-        sprite(stack(w.amount, 2), 'chips', pot, centre(q('.pod', node)), at, PACE.payout, { fadeOut: true });
+        sprite(stack(w.amount, 2), 'chips', pot, centre(q('.pod', node)), at, pace, { fadeOut: true });
         if (w.seat === mine) mineWon = true;
       });
       at += 260;
     });
-    const land = at + PACE.payout - 260;
+    const land = at + pace - 260;
     after(land - 120, deps.sounds.chip);
+    if (o.last === false) return land;
     if (mineWon) after(land, deps.sounds.win);
     for (const node of seats) if (node.querySelector('.delta')!.textContent) rise(q('.delta', node), land);
     rise(winsEl, land - 200);
     return land;
+  }
+
+  /** Run it twice: the first board is finished and paid, then the second, its shared cards slid down from the first. */
+  function twice(s: Extract<Step, { kind: 'twice' }>, t: TableView, deck: Point, at: number): number {
+    s.runs.forEach((run, r) => {
+      const row = r === 0 ? slots : slots2;
+      if (r === 1) {
+        for (let k = 0; k < s.from; k++) flyIn(row[k]!, centre(slots[k]!), at, 320, { fade: true });
+        if (s.from) at += 360;
+      }
+      at = dealBoard(s.from, run.board.length - s.from, deck, at, TWICE, row);
+      const boardEl = row[0]!.parentElement!;
+      pulse(boardEl, at);
+      at = payout(run.pots, t, centre(potEl), at + 120, { pace: TWICE.payout, last: r === s.runs.length - 1 });
+    });
+    return at;
   }
 
   /* ---------- all in ---------- */

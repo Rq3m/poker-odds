@@ -32,6 +32,9 @@ const seat = (userId: string, over: Partial<SeatView> = {}): SeatView => ({
   folded: false,
   allIn: false,
   bet: 0,
+  timeBank: 60_000,
+  straddle: false,
+  owesBlind: false,
   ...over,
 });
 
@@ -46,6 +49,10 @@ const hand = (over: Partial<HandView> = {}): HandView => ({
   currentBet: 10,
   toActSeat: 0,
   deadline: 1_000_000 + TURN_MS,
+  timeBank: false,
+  pausedLeft: null,
+  straddleSeat: null,
+  runItTwice: null,
   actions: [
     { seat: 1, street: 'preflop', action: 'sb', to: 5 },
     { seat: 2, street: 'preflop', action: 'bb', to: 10 },
@@ -72,6 +79,8 @@ function table(over: Partial<TableView> = {}): TableView {
     lastHand: null,
     nextHandAt: null,
     issued: [],
+    rules: { straddle: false, runItTwice: true },
+    groupLink: null,
     tournament: null,
     you: {
       userId: '1',
@@ -80,6 +89,8 @@ function table(over: Partial<TableView> = {}): TableView {
       chips: 1000,
       hole: ['Ah', 'Kd'],
       legal: { canCheck: false, toCall: 10, canRaise: true, minRaiseTo: 20, maxRaiseTo: 1000 },
+      canRabbit: false,
+      rabbit: null,
     },
     ...over,
   };
@@ -351,6 +362,7 @@ describe('result', () => {
           '2': { cards: ['4c', '4h'], category: 7 },
           '3': { cards: ['Kh', 'Kc'], category: 2 },
         },
+        runs: null,
       },
     });
     expect(resultLines(t)).toEqual([
@@ -362,7 +374,7 @@ describe('result', () => {
   it('has no hand name when everybody folded', () => {
     const t = table({
       hand: null,
-      lastHand: { id: 2, board: [], byFold: true, pots: [{ amount: 15, eligible: ['2'], winners: ['2'] }], delta: {}, shown: {} },
+      lastHand: { id: 2, board: [], byFold: true, pots: [{ amount: 15, eligible: ['2'], winners: ['2'] }], delta: {}, shown: {}, runs: null },
     });
     expect(resultLines(t)).toEqual([{ amount: 15, main: true, winners: ['2'], category: null }]);
   });

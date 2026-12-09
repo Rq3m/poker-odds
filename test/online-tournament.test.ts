@@ -27,6 +27,9 @@ const seat = (userId: string, chips: number, over: Partial<SeatView> = {}): Seat
   folded: false,
   allIn: false,
   bet: 0,
+  timeBank: 60_000,
+  straddle: false,
+  owesBlind: false,
   ...over,
 });
 
@@ -82,8 +85,10 @@ function table(seats: (SeatView | null)[], tv: Partial<TournamentView> = {}, you
     lastHand: null,
     nextHandAt: null,
     issued: [],
+    rules: { straddle: false, runItTwice: true },
+    groupLink: null,
     tournament: tour(tv),
-    you: { userId: you, isCreator: you === '1', seat: mine === -1 ? null : mine, chips: 0, hole: null, legal: null },
+    you: { userId: you, isCreator: you === '1', seat: mine === -1 ? null : mine, chips: 0, hole: null, legal: null, canRabbit: false, rabbit: null },
   };
 }
 
