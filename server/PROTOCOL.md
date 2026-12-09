@@ -18,6 +18,7 @@ Local runs only: with `DEV_AUTH=1` in the env, `dev:<id>:<name>` is accepted in 
 | `POST /tables` with `{ "tournament": { … } }` | A tournament table, see [Tournament](#tournament). `variant` works the same; `smallBlind` / `bigBlind` are ignored, the first level sets them. Bad settings: `400 { "error": "bad_tournament" }`. |
 | `GET /tables/:id` | `200 { id, mode, variant, smallBlind, bigBlind, seated, maxSeats, tournament }`, or `404`. No auth: enough for a lobby card before joining. `mode` is `"cash"` or `"tournament"`; `tournament` is `null` for cash, else `{ status: "registering" \| "running" \| "finished", startingStack, entrants }` (`entrants` = seated players while registering). |
 | `GET /tables/:id/ws` with `Upgrade: websocket` | the table's socket, see below. `404` for an unknown table. |
+| `/memory/…` | history, my tables, rating, achievements, stats, share a hand, see [Memory](#memory). |
 
 Errors: `{ "error": "unauthorized" | "bad_blinds" | "bad_variant" | "bad_tournament" | "bad_message" | "not_found" | "method_not_allowed" }`. CORS is open (`*`); auth is in the header, not in cookies.
 
@@ -283,3 +284,69 @@ Heads-up the button posts the small blind and acts first preflop, last after the
 ```
 
 In `standings`: `hands` = hands the player was dealt, `bustedAt` / `handId` = when and in which hand the player went out (`null` for the winner).
+
+## Memory
+
+Every finished hand goes from the table to one ledger (a second Durable Object, `Ledger`, SQLite storage) in the background: a ledger that is slow or down never delays or breaks a hand, and that hand is simply not counted. A `show` after the hand reaches the ledger too. The ledger keeps only the cards that were shown; a hole card that was never shown is used for the achievements below at the moment the hand arrives and is not stored.
+
+Every request needs `Authorization: tma <initData>` (`401 unauthorized` without it). Card codes as everywhere else, chips are whole numbers.
+
+| Request | Answer |
+|---|---|
+| `GET /memory/tables` | `{ tables: [MyTable] }`: tables the caller created or was dealt a hand at, last activity first, at most 50 plus every standing table. |
+| `POST /memory/tables/:id/standing`, body `{ "title": "Пятница" }` or `{ "title": null }` | Creator only. Marks the table as standing under that name (1 … 32 characters after trimming, else `400 bad_title`), or unmarks it. `{ ok: true }`. |
+| `POST /memory/tables/:id/reopen` | Creator of a standing table only. A new table with the same variant, blinds, rules, helper, group link and tournament settings; everyone who was dealt a hand at the old one is already a member (no seat, no chips). The standing name moves to the new table. `201 { id, name }`. |
+| `GET /memory/rating?month=2026-12` | `{ month, allTime: [Row], monthly: [Row] }`, `Row = { id, name, photo, net, hands }`, best first. Only the caller and players who were dealt a hand at a table where the caller was dealt one too. `net` = chips won minus chips lost at cash tables (tournament chips do not count), all time and in the calendar month in Moscow time; `month` defaults to the current one. |
+| `GET /memory/achievements?user=123` | `{ userId, achievements: [Earned], catalogue: [{ code, title, description }] }`; `user` defaults to the caller. `Earned = { code, title, description, at, tableId, handId }`, oldest first. |
+| `GET /memory/stats?users=123,456` | `{ players: [Stats] }` in the order asked, 1 … 40 ids. Meant for everyone at a table: send the ids of the seats. |
+| `GET /memory/tables/:id/hands/:handId/share` | `{ text, url }`: the hand in Russian for a Telegram chat (`Telegram.WebApp.switchInlineQuery(text)`), and `url` = `https://t.me/share/url?…` with the table's link, `null` without `BOT_NAME`. |
+
+Errors: `{ "error": "unauthorized" | "not_found" | "forbidden" | "not_standing" | "bad_title" | "bad_month" | "bad_user" | "bad_users" | "bad_message" | "method_not_allowed" }` (`not_found` 404, `forbidden` 403, `not_standing` 409, the rest 400 / 401 / 405).
+
+```jsonc
+// MyTable
+{ "id": "k3m9x2pq7a", "name": "Пятница",       // the standing name, else "<creator>, <small>/<big>"
+  "standing": true, "variant": "holdem", "mode": "cash", "smallBlind": 5, "bigBlind": 10,
+  "creatorId": "123", "players": [{ "id": "123", "name": "Сергей", "photo": null }],
+  "hands": 57, "lastActivity": 1765190000000 }
+
+// Stats: percentages with one decimal, null when there is nothing to divide by
+{ "userId": "123", "hands": 120,
+  "vpip": 31.7,        // put chips in voluntarily before the flop, of hands dealt
+  "pfr": 18.3,         // bet or raised before the flop, of hands dealt
+  "af": 1.75,          // (bets + raises) / calls after the flop
+  "wtsd": 27.5,        // went to showdown, of hands where the player saw the flop
+  "wsd": 54.5,         // won chips at showdown, of showdowns
+  "biggestPot": 2400 } // most chips taken in one hand at a cash table
+```
+
+Blinds, straddles and missed-blind posts are not voluntary. An all-in that raises counts as a raise, one that only calls as a call.
+
+Share text, every hole card in it was shown:
+
+```
+Раздача №12 · Пятница · холдем 5/10
+Борд: Т♠ К♦ 7♣ 2♥ 9♠
+Сергей: Т♥ Т♦, тройка тузов, +240
+Петя: К♣ К♠, тройка королей, −230
+Лёша: пас, −10
+Банк 480 — Сергей
+```
+
+### Achievements
+
+Each is stored once per player, with the first hand that earned it.
+
+| Code | Title | Earned |
+|---|---|---|
+| `royal_flush` | Королевская рука | Shows a royal flush. |
+| `straight_flush` | Стрит-флеш | Shows a straight flush. |
+| `quads` | Каре | Shows four of a kind. |
+| `full_house` | Фулл-хаус | Shows a full house. |
+| `streak_3`, `streak_5`, `streak_10` | Хет-трик, Пятёрка, Без промаха | 3, 5, 10 hands won in a row at one table (won = more chips after the hand than before; hands the player was not dealt do not break the run). |
+| `bluff` | Покерфейс | Wins a pot of at least 10 big blinds without a showdown after betting or raising on the river with less than a pair. Judged on the cards the server dealt, which stay unshown. |
+| `aces_lost` | Тузы биты | Shows pocket aces at a showdown and wins nothing. |
+| `seven_deuce` | Семь-два | Shows 7-2 offsuit and wins chips in the hand, at showdown or after it. |
+| `bad_beat` | Бэд-бит | Wins nothing after an all-in where the player's equity, when the betting closed with cards still to come, was 90% or more. |
+
+A made hand counts on a full board, on either board of a run twice. The hands and the funny ones need every hole card shown, at showdown or later with `show`, so an award never tells what a mucked hand was.
