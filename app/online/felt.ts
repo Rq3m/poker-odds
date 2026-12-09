@@ -660,7 +660,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
       at = dealBoard(s.from, run.board.length - s.from, deck, at, TWICE, row);
       const boardEl = row[0]!.parentElement!;
       pulse(boardEl, at);
-      at = payout(run.pots, t, centre(boardEl), at + 120, { pace: TWICE.payout, last: r === s.runs.length - 1 });
+      at = payout(run.pots, t, centre(potEl), at + 120, { pace: TWICE.payout, last: r === s.runs.length - 1 });
     });
     return at;
   }
