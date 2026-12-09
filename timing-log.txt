@@ -1,0 +1,37 @@
+Server-side timing seen by a bot socket (seconds from bot start).
+
+## Cash: nobody decides -> 15 s cap
+   0.0 hand none last - next in - waitUntil in - deciding null
+  90.3 hand 1 last - next in - waitUntil in - deciding null
+ 117.8 hand none last 1 next in 10.0s waitUntil in 15.0s deciding ["645"]
+ 132.8 hand 2 last 1 next in - waitUntil in - deciding []
+ 151.2 hand none last 2 next in 10.0s waitUntil in 15.0s deciding ["645","bot1"]
+ 162.7 hand none last 2 next in -1.5s waitUntil in 3.5s deciding ["bot1"]
+ 166.2 hand 3 last 2 next in - waitUntil in - deciding []
+
+## Cash: deciders muck at 12 s -> next hand at once
+   0.0 hand none last 11 next in 3.9s waitUntil in - deciding []
+   3.9 hand 12 last 11 next in - waitUntil in - deciding []
+  10.4 hand none last 12 next in 10.0s waitUntil in 15.0s deciding ["bot1","bot3","bot4"]
+  22.4 Коля muck 12.0s after end
+  22.4 Оля muck 12.0s after end
+  22.4 Маша muck 12.0s after end
+  22.4 hand none last 12 next in -2.0s waitUntil in 3.0s deciding ["bot1","bot4"]
+  22.4 hand none last 12 next in -2.0s waitUntil in 3.0s deciding ["bot4"]
+  22.4 hand 13 last 12 next in - waitUntil in - deciding []
+
+## Tournament: same pause
+   0.0 hand none last - next in - waitUntil in - deciding null
+  13.0 hand 1 last - next in - waitUntil in - deciding null
+  20.6 hand none last 1 next in 10.0s waitUntil in 15.0s deciding ["bot3"]
+  35.6 hand 2 last 1 next in - waitUntil in - deciding []
+  41.3 hand none last 2 next in 10.0s waitUntil in 15.0s deciding ["bot1","bot3"]
+  56.3 hand 3 last 2 next in - waitUntil in - deciding []
+  62.0 hand none last 3 next in 10.0s waitUntil in 15.0s deciding ["bot1"]
+  77.0 hand 4 last 3 next in - waitUntil in - deciding []
+  82.7 hand none last 4 next in 10.0s waitUntil in 15.0s deciding ["bot1","bot2"]
+  97.7 hand 5 last 4 next in - waitUntil in - deciding []
+ 103.2 hand none last 5 next in 10.0s waitUntil in - deciding []
+ 113.2 hand 6 last 5 next in - waitUntil in - deciding []
+ 114.5 Вася error not_your_turn
+ 119.0 hand none last 6 next in 10.0s waitUntil in 15.0s deciding ["645","bot1","bot3"]
