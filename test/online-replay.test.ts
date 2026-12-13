@@ -19,3 +19,9 @@ it('counts only increments, reveals each street in sequence and never fabricates
   expect(frames.map(f => f.board.length)).toEqual([0,0,0,0,3,3,3,4,5,5]);
   expect(replayFrames({ ...last, replay: undefined })).toEqual([expect.objectContaining({ final: true })]);
 });
+
+it('resolves the original actor by ID, falling back to the original seat', () => {
+  const frames = replayFrames(last, id => id === 'a' ? 'Иван' : undefined);
+  expect(frames[1]!.title).toBe('Иван · МБ 5');
+  expect(frames[2]!.title).toBe('Место 2 · ББ 10');
+});

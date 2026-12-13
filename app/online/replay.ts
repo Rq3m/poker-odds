@@ -6,7 +6,7 @@ const lengths = { preflop: 0, flop: 3, turn: 4, river: 5 };
 const labels = { sb: 'МБ', bb: 'ББ', post: 'Блайнд', straddle: 'Страддл', bomb: 'Бомб-пот',
   fold: 'Пас', check: 'Чек', call: 'Колл до', bet: 'Ставка', raise: 'Рейз до', allin: 'Олл-ин до' };
 
-export function replayFrames(last: LastHandView) {
+export function replayFrames(last: LastHandView, resolve?: (id: string) => string | undefined) {
   const frames: { title: string; board: string[]; pot: number; final: boolean }[] = [];
   const log = last.replay;
   if (log) {
@@ -28,7 +28,9 @@ export function replayFrames(last: LastHandView) {
       pot += a.to - (bets.get(key) ?? 0);
       bets.set(key, a.to);
       const amount = a.action === 'check' || a.action === 'fold' ? '' : ' ' + a.to;
-      add(`Место ${a.seat + 1} · ${labels[a.action]}${amount}${a.auto ? ' · авто' : ''}`);
+      const player = log.players.find(p => p.seat === a.seat);
+      const who = (player && resolve?.(player.userId)) || `Место ${a.seat + 1}`;
+      add(`${who} · ${labels[a.action]}${amount}${a.auto ? ' · авто' : ''}`);
     }
     advance(board.length);
     const second = last.runs?.[1]?.board;
@@ -44,7 +46,7 @@ export function replayFrames(last: LastHandView) {
 
 export function replayBody(t: TableView, index: number): string {
   const last = t.lastHand!;
-  const frames = replayFrames(last);
+  const frames = replayFrames(last, id => t.members.find(m => m.userId === id)?.name ?? t.seats.find(s => s?.userId === id)?.name);
   const f = frames[index]!;
   const end = frames.length - 1;
   const cards = (codes: string[]) => codes.map(c => face(c)).join('');

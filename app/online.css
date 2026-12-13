@@ -2910,3 +2910,5 @@
 .online .raise .presets { gap:3px; }
 .online .raise .presets button { min-width:0; padding:0 1px; font-size:clamp(11px,3.2vw,14px); }
 .online .raise .presets small { font-size:clamp(9px,2.7vw,11px); overflow-wrap:anywhere; }
+.online .rp { grid-template-columns:minmax(0,1fr); }
+.online .rp strong { overflow-wrap:anywhere; line-height:1.3; }
