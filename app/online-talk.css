@@ -459,3 +459,17 @@
   min-width: 0;
   padding: 0 16px;
 }
+
+.online .items.gifts { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.online .gifts button { background:#e2bd7210; box-shadow:inset 0 0 0 1px #e2bd7240; }
+.online .gifts small { color:#ffdfa0; }
+.online .splash.present { z-index:3; }
+.online .present span { font-size:30px; }
+.online .present small {
+  position:absolute; bottom:21px; left:0; translate:-50% 0; width:max-content;
+  max-width:125px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  border:1px solid #edcd88; border-radius:12px; background:#271d12; color:#ffe3a2;
+  padding:4px 7px; font:700 11px/1.2 var(--ff-b);
+}
+.online .seat[data-side=l]:not(.me) .present small { translate:-20% 0; }
+.online .seat[data-side=r] .present small { translate:-80% 0; }

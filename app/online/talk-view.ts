@@ -3,11 +3,12 @@ import { morph } from './patch.ts';
 import type { ChatLine, TableView, TalkFrame } from './protocol.ts';
 import type { Kit } from './rules-view.ts';
 import { tableThrows } from './throws.ts';
-import { myTurn, screenOrder } from './state.ts';
+import { myTurn, nameOf, screenOrder } from './state.ts';
 import {
   CHAT_MAX,
   EMOJIS,
   ITEMS,
+  GIFTS,
   PHRASES,
   bubbleText,
   canReact,
@@ -209,7 +210,7 @@ export function mountTalk(kit: Kit): TalkUi {
     const item = itemOf(f.item);
     const a = podOf(t, f.from);
     const b = podOf(t, f.to);
-    if (item && a && b) throws.play(f.from, f.to, a, b, item, f.at, f.to === t.you.userId);
+    if (item && a && b) throws.play(f.from, f.to, a, b, item, f.at, f.to === t.you.userId, nameOf(t, f.from));
   }
 
   /* ---------- drawing ---------- */
@@ -299,10 +300,12 @@ export function mountTalk(kit: Kit): TalkUi {
     const again = opponents.find((s) => s.userId === repeat?.to);
     if (target && !who) target = null;
     if (who) {
-      const items = ITEMS.map((i) => `<button type="button" class="item" data-do="t-throw" data-user="${esc(who.userId)}" data-item="${i.id}" aria-label="${i.name}"><span>${i.glyph}</span><small>${i.name}</small></button>`).join('');
+      const items = (list: readonly Item[]) => list.map((i) => `<button type="button" class="item" data-do="t-throw" data-user="${esc(who.userId)}" data-item="${i.id}" aria-label="${i.name}"><span>${i.glyph}</span><small>${i.name}</small></button>`).join('');
       return `<section class="sheet osheet otalk" role="dialog" aria-modal="true" aria-labelledby="talk-title">
-        ${head(t, 'talk-title', 'Что бросить?', `Цель — ${esc(who.name)}`)}
-        <div class="items">${items}</div>
+        ${head(t, 'talk-title', 'Броски и подарки', `Кому · ${esc(who.name)}`)}
+        <div class="items">${items(ITEMS)}</div>
+        <p class="lbl">Подарить бесплатно</p>
+        <div class="items gifts">${items(GIFTS)}</div>
         <div class="arow"><button class="link" type="button" data-do="t-untarget">Реакции и фразы</button><button class="link" type="button" data-do="m-player" data-user="${esc(who.userId)}">Статистика</button></div>
         <p class="note slow" data-talk-wait aria-live="polite"></p>
       </section>`;
@@ -315,7 +318,7 @@ export function mountTalk(kit: Kit): TalkUi {
     const own = seated
       ? `<div class="sgroup"><p class="lbl">Эмоция над тобой</p><div class="emojis">${emojis}</div></div>`
       : '<p class="note">Эмоции и броски — у тех, кто сидит за столом. Фразы и чат доступны всем.</p>';
-    const thrower = seated && people ? `<div class="sgroup"><p class="lbl">Бросить в игрока</p><div class="people">${people}</div></div>` : '';
+    const thrower = seated && people ? `<div class="sgroup"><p class="lbl">Бросок или подарок</p><div class="people">${people}</div></div>` : '';
     return `<section class="sheet osheet otalk" role="dialog" aria-modal="true" aria-labelledby="talk-title">
       ${head(t, 'talk-title', 'Реакции', 'Видят все за столом')}
       <div class="sbody">

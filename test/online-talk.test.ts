@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { parseFrame } from '../app/online/protocol.ts';
 import type { ChatLine, SeatView, TableView } from '../app/online/protocol.ts';
-import { flight, nextSeries } from '../app/online/throws.ts';
+import { flight, nextSeries } from '../app/online/flight.ts';
 import { Presence } from '../app/online/presence.ts';
 import {
   BACKOFF_MS,
   ITEMS,
+  GIFTS,
   TALK_BURST,
   TALK_WINDOW_MS,
   bubbleText,
@@ -198,4 +199,12 @@ describe('presence', () => {
     expect(p.reconnected()).toBe(false);
     expect(p.set('app', true)).toBe(true);
   });
+});
+
+it('resolves free gifts separately from the original throw set', () => {
+  expect(GIFTS.length).toBeGreaterThanOrEqual(3);
+  for (const gift of GIFTS) {
+    expect(itemOf(gift.id)?.gift).toBe(true);
+    expect(ITEMS).not.toContain(gift);
+  }
 });

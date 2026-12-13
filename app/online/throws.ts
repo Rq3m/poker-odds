@@ -1,31 +1,6 @@
 import type { Kit } from './rules-view.ts';
 import type { Item } from './talk.ts';
-
-type Point = { x: number; y: number };
-type Series = { from: string; to: string; at: number; count: number };
-
-export function nextSeries(prev: Series | undefined, from: string, to: string, at: number): Series {
-  const again = prev && prev.from === from && prev.to === to && at >= prev.at && at - prev.at <= 4000;
-  return { from, to, at, count: again ? Math.min(3, prev.count + 1) : 1 };
-}
-
-export function flight(p: Point, q: Point, width: number, height: number) {
-  const distance = Math.hypot(q.x - p.x, q.y - p.y);
-  const clamp = (v: number, size: number) => Math.max(28, Math.min(size - 28, v));
-  // Bow down between two seats on the top rail.
-  const up = Math.min(p.y, q.y) - 28;
-  const down = height - 28 - Math.max(p.y, q.y);
-  const lift = Math.min(140, 50 + distance * 0.35);
-  const arc = up < 55 && down > up ? -Math.min(down, lift) : Math.min(lift, Math.max(up, Math.abs(q.y - p.y) / 4));
-  const frames = Array.from({ length: 17 }, (_, k) => {
-    const s = k / 16;
-    const x = clamp(p.x + (q.x - p.x) * s, width);
-    const y = clamp(p.y + (q.y - p.y) * s - 4 * arc * s * (1 - s), height);
-    const scale = 0.8 + 0.4 * Math.sin(Math.PI * s);
-    return { x, y, transform: `translate(${x}px, ${y}px) rotate(${540 * s}deg) scale(${scale})` };
-  });
-  return { frames, duration: Math.round(960 + Math.min(640, distance * 1.35)) };
-}
+import { flight, nextSeries, type Series } from './flight.ts';
 
 function burst(node: HTMLElement, item: Item): void {
   const petals = item.id === 'flower' || item.id === 'heart';
@@ -61,8 +36,8 @@ export function tableThrows(kit: Kit, calm: MediaQueryList) {
     for (const [key, s] of series) if (!seated.has(s.from) || !seated.has(s.to)) series.delete(key);
   }
 
-  function play(from: string, to: string, a: HTMLElement, b: HTMLElement, item: Item, at: number, mine: boolean) {
-    const key = JSON.stringify([from, to]);
+  function play(from: string, to: string, a: HTMLElement, b: HTMLElement, item: Item, at: number, mine: boolean, sender: string) {
+    const key = JSON.stringify([from, to, !!item.gift]);
     const streak = nextSeries(series.get(key), from, to, at);
     series.set(key, streak);
     const node = document.createElement('div');
@@ -89,23 +64,36 @@ export function tableThrows(kit: Kit, calm: MediaQueryList) {
       node.style.setProperty('--a', item.splash[0]);
       node.style.setProperty('--b', item.splash[1]);
       node.innerHTML = `<b></b><span>${item.glyph}</span>${streak.count > 1 ? `<em>×${streak.count}</em>` : ''}`;
+      if (item.gift) {
+        node.classList.add('present');
+        const label = document.createElement('small');
+        label.textContent = item.name + ' · от ' + sender;
+        node.append(label);
+        node.removeAttribute('aria-hidden');
+        node.setAttribute('role', 'status');
+      }
       b.append(node);
       kit.sounds.splat(item.id);
       if (!calm.matches) {
-        if (mine) kit.buzz.felt('heavy');
-        recoil = b.querySelector('.ava')?.animate([
-          { transform: 'none' }, { transform: 'rotate(-10deg) scale(.85)' },
-          { transform: 'rotate(6deg) scale(1.05)' }, { transform: 'none' },
-        ], 290);
-        const bounce = item.id === 'fish' || item.id === 'slipper';
-        node.querySelector('span')!.animate([
-          { transform: 'scale(1.25, .65)' },
-          { transform: bounce ? 'translate(-11px,-23px) rotate(-45deg)' : 'scale(1.05)' },
-          { transform: 'none' },
-        ], { duration: bounce ? 460 : 260, easing: 'ease-out' });
-        burst(node, item);
+        if (item.gift) {
+          burst(node, item);
+          node.querySelector('span')!.animate([{ scale: '0.5' }, { scale: '1.2' }, { scale: '1' }], 390);
+        } else {
+          if (mine) kit.buzz.felt('heavy');
+          recoil = b.querySelector('.ava')?.animate([
+            { transform: 'none' }, { transform: 'rotate(-10deg) scale(.85)' },
+            { transform: 'rotate(6deg) scale(1.05)' }, { transform: 'none' },
+          ], 290);
+          const bounce = item.id === 'fish' || item.id === 'slipper';
+          node.querySelector('span')!.animate([
+            { transform: 'scale(1.25, .65)' },
+            { transform: bounce ? 'translate(-11px,-23px) rotate(-45deg)' : 'scale(1.05)' },
+            { transform: 'none' },
+          ], { duration: bounce ? 460 : 260, easing: 'ease-out' });
+          burst(node, item);
+        }
       }
-      const mark = node.animate([{ opacity: 1 }, { opacity: 1, offset: 0.78 }, { opacity: 0 }], 2050);
+      const mark = node.animate([{ opacity: 1 }, { opacity: 1, offset: 0.78 }, { opacity: 0 }], item.gift ? 4200 : 2050);
       mark.onfinish = effect.stop;
     }
     if (calm.matches) return land();

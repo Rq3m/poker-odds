@@ -152,6 +152,10 @@ export function makeSounds(enabled: () => boolean): Sounds {
           case 'slipper':
             hiss(t, 0.08, 2900, 600, 0.32);
             return ping(t, 180, 0.11, 0.1, 'triangle');
+          case 'duck':
+          case 'crown':
+          case 'crystal':
+            return [659, 988, 1318].forEach((f, i) => ping(t + i * 0.09, f, 0.28, 0.04));
           case 'confetti':
             hiss(t, 0.13, 800, 7000, 0.22);
             return [880, 1320, 1760].forEach((f, i) => ping(t + i * 0.04, f, 0.14, 0.045, 'triangle'));
