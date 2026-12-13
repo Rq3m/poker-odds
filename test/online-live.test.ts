@@ -424,8 +424,8 @@ describe('table look', () => {
   it('keeps a saved choice and falls back to the default for anything unknown', () => {
     expect(parseLook(null)).toEqual(DEFAULT_LOOK);
     expect(parseLook('not json')).toEqual(DEFAULT_LOOK);
-    expect(parseLook('{"felt":"night","back":"onyx","sound":false}')).toEqual({ felt: 'night', back: 'onyx', sound: false });
-    expect(parseLook('{"felt":"pink","back":"navy","sound":"yes"}')).toEqual({ felt: 'emerald', back: 'navy', sound: true });
+    expect(parseLook('{"felt":"night","back":"onyx","sound":false}')).toEqual({ frame: 'plain', felt: 'night', back: 'onyx', sound: false });
+    expect(parseLook('{"felt":"pink","back":"navy","sound":"yes"}')).toEqual({ frame: 'plain', felt: 'emerald', back: 'navy', sound: true });
   });
 });
 
@@ -441,4 +441,10 @@ it('labels only the exposed chip of each tower, including the largest denominati
   const { stack } = await import('../app/online/draw.ts');
   expect(stack(2525).match(/data-denom="\d+"/g)).toEqual(['data-denom="1000"', 'data-denom="500"', 'data-denom="25"']);
   expect(stack(0)).toBe('');
+});
+
+it('restores a personal frame and rail while preserving mute', () => {
+  const look = { frame: 'ice', felt: 'wood', back: 'navy', sound: false };
+  expect(parseLook(JSON.stringify(look))).toEqual(look);
+  expect(parseLook('{"frame":"invalid"}').frame).toBe('plain');
 });

@@ -2964,3 +2964,22 @@
   @keyframes royal-gilt { 50% { background-position:100% 0; box-shadow:0 0 20px #ffc342; } }
   @keyframes crown-rise { from { translate:0 10px; opacity:0; } }
 }
+
+.online[data-felt='blue'], .online .felt-blue { --felt-a:#228aca; --felt-b:#085183; --felt-c:#06223d; }
+.online[data-felt='black'], .online .felt-black { --felt-a:#393c45; --felt-b:#202126; --felt-c:#08090b; }
+.online[data-felt='wood'], .online .felt-wood { --felt-a:#337366; --felt-b:#15483f; --felt-c:#091f1a; }
+.online[data-felt='wood'] .oval::before, .online .felt-wood i::before {
+  content:''; position:absolute; inset:-13px; padding:13px; border-radius:inherit; pointer-events:none;
+  background:repeating-linear-gradient(8deg,#4f2512,#a86133 3px,#814524 6px,#693816 8px,#c4834a 10px);
+  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  mask-composite:exclude;
+}
+.online .felt-wood i { position:relative; }
+.online .felt-wood i::before { inset:-5px; padding:5px; }
+.online .frames i { width:32px; height:32px; display:grid; place-items:center; border-radius:50%; background:#262933; font:20px/1 serif; color:#fff; }
+.online [data-frame='gold'], .online[data-frame='gold'] :is(.seat.me .ava,.whoami .face) {
+  outline:3px double #ffda7c; outline-offset:1px; filter:drop-shadow(0 0 4px #ee9f3690);
+}
+.online [data-frame='ice'], .online[data-frame='ice'] :is(.seat.me .ava,.whoami .face) {
+  outline:2px solid #90e7ff; outline-offset:2px; filter:drop-shadow(0 0 5px #55beffad);
+}

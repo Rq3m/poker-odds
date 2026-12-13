@@ -10,7 +10,7 @@ import { Connection, type SocketLike } from './connection.ts';
 import { avatar, esc, face } from './draw.ts';
 import { readEnv, type OnlineEnv } from './env.ts';
 import { mountFelt, setCard } from './felt.ts';
-import { BACKS, FELTS, LOOK_KEY, parseLook, type Look } from './look.ts';
+import { BACKS, FELTS, FRAMES, LOOK_KEY, parseLook, type Look } from './look.ts';
 import { userIdOf } from './memory.ts';
 import { isMemorySheet, mountMemory, type MemorySheet } from './memory-view.ts';
 import {
@@ -175,6 +175,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   let look: Look = parseLook(host.read(LOOK_KEY));
   const sounds = makeSounds(() => look.sound);
   const applyLook = () => {
+    root.dataset.frame = look.frame;
     root.dataset.felt = look.felt;
     root.dataset.back = look.back;
   };
@@ -949,6 +950,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   }
 
   function lookView(): string {
+    const frames = FRAMES.map(f => `<button type="button" class="swatch${look.frame === f.id ? ' on' : ''}" aria-pressed="${look.frame === f.id}" data-do="frame" data-id="${f.id}"><i data-frame="${f.id}">♠</i>${f.name}</button>`).join('');
     const felts = FELTS.map(
       (f) => `<button type="button" class="swatch felt-${f.id}${look.felt === f.id ? ' on' : ''}" aria-pressed="${look.felt === f.id}" data-do="felt" data-id="${f.id}"><i></i><span>${f.name}</span></button>`,
     ).join('');
@@ -957,12 +959,14 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     ).join('');
     return `<section class="sheet osheet" role="dialog" aria-modal="true" aria-labelledby="look-title">
       ${sheetHead('look-title', 'Вид стола', 'Только у тебя, на этом телефоне')}
+      <div class="sbody">
+      <div class="sgroup"><p class="lbl">Моя рамка</p><div class="swatches frames">${frames}</div></div>
       <div class="sgroup"><p class="lbl">Сукно</p><div class="swatches felts">${felts}</div></div>
       <div class="sgroup"><p class="lbl">Рубашка карт</p><div class="swatches backs">${backs}</div></div>
       <div class="optrow">
         <span><b>Звуки</b><small>раздача, фишки, твой ход, выигрыш</small></span>
         <button type="button" class="switch" role="switch" aria-checked="${look.sound}" data-do="sound" aria-label="Звуки"><i></i></button>
-      </div>
+      </div></div>
     </section>`;
   }
 
@@ -1224,6 +1228,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           sounds.chip();
         }
         return;
+      case 'frame':
+        return saveLook({ frame: d.id as Look['frame'] });
       case 'felt':
         host.haptic.select();
         return saveLook({ felt: d.id as Look['felt'] });
