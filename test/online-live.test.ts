@@ -435,3 +435,9 @@ it('reserves time for payouts even preflop and skips a late runout', async () =>
   expect(3830 + gap * 4 + 720).toBeLessThan(10000);
   expect(runoutGap(2400, 1770, 1, 720)).toBeNull();
 });
+
+it('labels only the exposed chip of each tower, including the largest denomination', async () => {
+  const { stack } = await import('../app/online/draw.ts');
+  expect(stack(2525).match(/data-denom="\d+"/g)).toEqual(['data-denom="1000"', 'data-denom="500"', 'data-denom="25"']);
+  expect(stack(0)).toBe('');
+});

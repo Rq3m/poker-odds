@@ -697,21 +697,33 @@
   --c: #f1ede4;
   --e: #b4ac9b;
   --s: #2d5bb0;
-  display: block;
-  width: 18px;
-  height: 10px;
-  border-radius: 50%;
-  background: repeating-conic-gradient(var(--s) 0 13deg, var(--c) 13deg 45deg);
-  box-shadow:
-    inset 0 0 0 2.6px var(--c),
-    inset 0 0 0 3.3px rgb(255 255 255 / 0.35),
-    0 2.5px 0 var(--e),
-    0 3.5px 2px rgb(0 0 0 / 0.35);
+  display:grid;
+  place-items:center;
+  width:24px;
+  height:16px;
+  border-radius:50%;
+  background:radial-gradient(ellipse, var(--c) 53%, transparent 56%),
+    repeating-conic-gradient(var(--s) 0 16deg, var(--c) 16deg 45deg);
+  box-shadow:inset 0 1px 1px #ffffff90, inset 0 -1px 0 #0005, 0 2px var(--e), 0 3px 2px #000b;
 }
 
-.online .chip:not(:first-child) {
-  margin-bottom: -7px;
+.online .chip:not(:first-child) { margin-bottom:-13px; }
+.online .chip[data-denom]::after {
+  content:attr(data-denom);
+  display:grid;
+  place-items:center;
+  width:78%;
+  height:76%;
+  border-radius:50%;
+  background:#fff6de;
+  color:#141417;
+  font:900 9px/1 var(--ff-b);
+  letter-spacing:-.05em;
+  box-shadow:0 0 0 1px var(--e);
 }
+.online .chip.d1000::after { font-size:8px; }
+.online .bet .stack { gap:0; }
+.online .bet .col + .col { margin-left:-3px; }
 
 .online .chip.d5 {
   --c: #c8303b;
