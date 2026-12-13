@@ -2906,3 +2906,7 @@
 .online .rp-player { border-top:1px solid #ffffff18; padding:6px; overflow-wrap:anywhere; }
 .online .rp-player span { margin-left:auto; }
 .online .rp-player .pc { --cw:24px; width:24px; height:34px; }
+
+.online .raise .presets { gap:3px; }
+.online .raise .presets button { min-width:0; padding:0 1px; font-size:clamp(11px,3.2vw,14px); }
+.online .raise .presets small { font-size:clamp(9px,2.7vw,11px); overflow-wrap:anywhere; }

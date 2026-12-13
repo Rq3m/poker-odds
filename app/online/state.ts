@@ -191,8 +191,8 @@ export function raiseOptions(t: TableView): RaiseOptions | null {
   const allIn = t.limit !== 'pot-limit' || !me || l.maxRaiseTo >= me.chips + me.bet;
   const top = allIn ? 'Олл-ин' : 'Пот';
   const presets: RaisePreset[] = [];
-  for (const [label, raw] of [['½ банка', h.currentBet + base / 2], ['Банк', h.currentBet + base]] as const) {
-    const to = clamp(raw);
+  for (const [label, fraction] of [['⅓', 1/3], ['½', 1/2], ['¾', 3/4], ['Банк', 1]] as const) {
+    const to = clamp(h.currentBet + base * fraction);
     if (to < l.maxRaiseTo && !presets.some((p) => p.to === to)) presets.push({ label, to });
   }
   presets.push({ label: top, to: l.maxRaiseTo });

@@ -126,7 +126,7 @@ describe('pot limit', () => {
   it('the top raise is the pot, sent as a raise, not an all-in', () => {
     const o = raiseOptions(omaha())!;
     expect(o).toMatchObject({ min: 20, max: 35, allIn: false, top: 'Пот' });
-    expect(o.presets.map((p) => p.label)).toEqual(['½ банка', 'Пот']);
+    expect(o.presets.map((p) => p.label)).toEqual(['⅓', '½', '¾', 'Пот']);
     expect(o.presets.at(-1)!.to).toBe(35);
     expect(raiseFrame(o, 35)).toEqual({ t: 'act', action: 'raise', amount: 35 });
     expect(raiseFrame(o, 80)).toEqual({ t: 'act', action: 'raise', amount: 35 });
