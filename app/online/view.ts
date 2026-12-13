@@ -8,7 +8,7 @@ import { Latest } from '../hand.ts';
 import type { Request, Response } from '../worker.ts';
 import { Connection, type SocketLike } from './connection.ts';
 import { avatar, esc, face } from './draw.ts';
-import { readEnv, type OnlineEnv } from './env.ts';
+import { readEnv, startTable, type OnlineEnv } from './env.ts';
 import { mountFelt, setCard } from './felt.ts';
 import { BACKS, FELTS, FRAMES, LOOK_KEY, parseLook, type Look } from './look.ts';
 import { userIdOf } from './memory.ts';
@@ -139,11 +139,13 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   const env: OnlineEnv = readEnv();
   const root = host.root;
   const CARD = '<span class="cw"><span class="c3"><span class="pc blank"></span><i class="cb"></i></span></span>';
+  const fullscreen = root.querySelector('[data-fullscreen]');
   root.innerHTML = `
-    <div class="obar" data-region="bar"></div>
+    <div class="obar"><div class="bar-content" data-region="bar"></div></div>
     <div class="obody" data-region="body"></div>
     <div class="ofelt felt" data-region="felt"></div>
     <div class="odock" data-region="dock">
+      <aside class="ochat side-chat" aria-label="Чат стола" hidden></aside>
       <div class="mine" hidden>
         <button class="hole" type="button" data-do="peek" aria-label="Открыть свои карты">${CARD}${CARD}</button>
         <div class="minfo" data-region="minfo"></div>
@@ -154,6 +156,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     <div class="layer" data-region="sheet" hidden></div>`;
   const region = (name: string) => root.querySelector<HTMLElement>(`[data-region="${name}"]`)!;
   const barEl = region('bar');
+  if (fullscreen) barEl.after(fullscreen);
   const bodyEl = region('body');
   const feltEl = region('felt');
   const dockEl = region('dock');
@@ -358,8 +361,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   }
 
   function preflight(): boolean {
-    if (!env.server) return showNotice('noServer'), false;
     if (!env.initData) return showNotice('noTelegram'), false;
+    if (!env.server) return showNotice('noServer'), false;
     return true;
   }
 
@@ -634,6 +637,15 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   }
 
   function noticeView(n: Notice): string {
+    const url = n === 'noTelegram' ? inviteLink(env.bot, env.app, startTable() ?? '') : null;
+    if (url) {
+      return `<div class="notice">
+        <h3>Игра с друзьями</h3>
+        <p>Открой мини-приложение в Telegram, чтобы сесть за стол. Шансы можно считать здесь без входа.</p>
+        <a class="cta" href="${esc(url)}" target="_blank" rel="noopener">Открыть в Telegram</a>
+        <button class="link" type="button" data-do="calc">Вернуться к шансам</button>
+      </div>`;
+    }
     const v = {
       noServer: ['Сервер ещё не подключён', 'Игра с друзьями заработает, когда запустим сервер. Калькулятор шансов — во вкладке «Шансы».', 'calc', 'Открыть «Шансы»'],
       noTelegram: ['Открой в Telegram', 'Играть можно из мини-приложения бота: так стол знает, кто за ним сидит.', 'calc', 'Открыть «Шансы»'],
@@ -666,6 +678,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       </section>
       ${memory.hasTables() ? '' : back}
       ${memory.lobby()}
+      <div class="create-table">
       ${tour.lobbySwitch()}
       ${
         tour.lobbyCard() ??
@@ -685,6 +698,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         <button class="cta wide" type="button" data-do="create" ${busy ? 'disabled' : ''}>${busy ? 'Создаю…' : 'Создать стол'}</button>
       </section>`
       }
+      </div>
       <section class="ocard">
         <p class="lbl">Стол друга</p>
         <div class="joinrow">
@@ -961,7 +975,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       (b) => `<button type="button" class="swatch back-${b.id}${look.back === b.id ? ' on' : ''}" aria-pressed="${look.back === b.id}" data-do="back" data-id="${b.id}"><i class="cb"></i><span>${b.name}</span></button>`,
     ).join('');
     return `<section class="sheet osheet" role="dialog" aria-modal="true" aria-labelledby="look-title">
-      ${sheetHead('look-title', 'Вид стола', 'Только у тебя, на этом телефоне')}
+      ${sheetHead('look-title', 'Вид стола', 'Только у тебя, на этом устройстве')}
       <div class="sbody">
       <div class="sgroup"><p class="lbl">Моя рамка</p><div class="swatches frames">${frames}</div></div>
       <div class="sgroup"><p class="lbl">Сукно</p><div class="swatches felts">${felts}</div></div>
@@ -1369,9 +1383,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
 
   root.addEventListener('keydown', (event) => {
     const el = event.target as HTMLElement;
-    if (event.key !== 'Enter' || !(el instanceof HTMLInputElement)) return;
+    if (event.isComposing || event.key !== 'Enter' || !(el instanceof HTMLInputElement)) return;
     const next = el.closest('.joinrow, .money, .ocard')?.querySelector<HTMLButtonElement>('.cta');
-    el.blur();
+    if (!el.closest('.side-chat')) el.blur();
     next?.click();
   });
 

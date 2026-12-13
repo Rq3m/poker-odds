@@ -1,0 +1,171 @@
+.bar-content { display: contents; }
+.ib[data-fullscreen][hidden] { display: none; }
+.app, .online, .history { margin-top: var(--host-top, 0px); }
+.app { min-height: calc(100dvh - var(--host-top, 0px)); }
+.online .notice .cta { padding: 15px 20px; text-decoration: none; }
+.online .create-table { display: grid; gap: 10px; }
+.online .side-chat[hidden] { display: none; }
+
+@media (max-width: 430px) {
+  .online[data-screen='table'] .tabbtn { width: 36px; padding: 0; justify-content: center; }
+  .online[data-screen='table'] .tabbtn span { display: none; }
+  .online .obar { gap: 4px; }
+}
+@media (hover: hover) {
+  button:enabled:hover { filter: brightness(1.13); }
+  .online :is(.ib,.act,.tbtn,.seg button,.phrases button):enabled:hover {
+    box-shadow: inset 0 0 0 2px var(--gold);
+  }
+  .online .seat:not(.me) .pod { cursor: pointer; }
+}
+
+@media (min-width: 900px) {
+  .online[data-screen='lobby'] :is(.obar,.obody) { max-width: 1060px; }
+  .online[data-screen='lobby'] .obar { margin-block: 2vh; }
+  .online .lobby {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(8, auto);
+    align-content: start;
+    gap: 16px 24px;
+  }
+  .online .lobby > * { grid-column: 1; }
+  .online .lobby .create-table { grid-column: 2; grid-row: 1 / -1; align-content: start; gap: 16px; }
+  .online .lobby .ocard { padding: 22px; gap: 16px; }
+  .online .lobby .intro { min-height: 190px; align-content: center; }
+  .online .lobby .seg button { height: 44px; }
+  .online .lobby .cta { min-height: 46px; }
+
+  .app {
+    max-width: 1080px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto auto 1fr;
+    align-content: start;
+    align-items: start;
+    padding: clamp(20px, 6vh, 70px) 28px;
+    gap: 24px 36px;
+    --kw: clamp(60px, 6.8vw, 78px);
+    --kh: calc(var(--kw) * 1.34);
+  }
+  .app > .bar { grid-column: 1 / -1; }
+  .app .table { grid-column: 1; grid-row: 2; gap: 20px; }
+  .app .res { grid-column: 2; grid-row: 2 / span 3; padding: 22px; gap: 12px; }
+  .app .controls { grid-column: 1; grid-row: 3; gap: 14px; }
+  .app .tail { grid-column: 1; grid-row: 4; margin: 0; align-items: center; }
+  .app .fresh span { display: none; }
+  .app .play { width: 100px; display: flex; justify-content: center; gap: 6px; align-items: center; }
+  .app .play span { font-size: 12px; }
+  .app .play.telegram { width: 166px; }
+  .app .play.telegram span { text-transform: none; letter-spacing: 0; font-size: 14px; }
+  .app .play.telegram span::after { content: ' в Telegram'; }
+  .app .play.telegram span::first-letter { text-transform: uppercase; }
+  .app .placeholder { min-height: 150px; font-size: 19px; }
+  .app .mark .mk button { height: 34px; }
+  .app .acts button { height: 40px; }
+  .app .lbl { font-size: 12px; margin-bottom: 9px; }
+  .app .seg button { min-height: 42px; }
+  .app.picking .res, #picker .scrim, #picker .grab { display: none; }
+  .app.picking :is(.controls,.fresh,.play) { visibility: visible; }
+  #picker .sheet {
+    grid-column: 2;
+    grid-row: 2 / span 3;
+    position: static;
+    width: 100%;
+    max-width: none;
+    border: 2.5px solid var(--line);
+    border-radius: 22px;
+    padding: 22px;
+    box-shadow: 4px 5px 0 var(--line);
+    animation: none;
+  }
+}
+
+@media (min-width: 900px) and (min-height: 600px) and (orientation: landscape) {
+  .online[data-screen='table'] {
+    grid-template-columns: minmax(0, 1fr) clamp(304px, 29vw, 430px);
+    gap: 14px 22px;
+    padding: 14px 22px 18px;
+  }
+  .online[data-screen='table'] .ofelt {
+    --cw: clamp(42px, min(5vw, 7.6vh), 80px);
+    max-width: 148vh;
+  }
+  .online[data-screen='table'] .odock {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0 3px 4px;
+    gap: 16px;
+  }
+  .odock > * { flex: none; }
+  .online .side-chat {
+    flex: 1;
+    min-height: 185px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    gap: 10px;
+    padding: 16px;
+    background: var(--o-panel);
+    border: 1px solid var(--o-hair);
+    border-radius: 20px;
+  }
+  .side-chat > b { color: var(--gold); }
+  .online .side-chat .phrases { margin: 0; padding: 2px; scrollbar-width: thin; }
+  .online .side-chat .phrases::-webkit-scrollbar { display: block; height: 5px; }
+  .online .side-chat .say .cta { padding: 0 10px; font-size: 13px; }
+  .online .seat .nm, .online .bw b { font-size: 13px; }
+  .online .seat .ck, .online .status { font-size: 15px; }
+  .online .seat .tag { max-width: 100px; }
+  .online .seat .nm { max-width: 80px; }
+  .online .seat .pod { width: clamp(48px, 6.6vh, 72px); height: clamp(48px, 6.6vh, 72px); --cw: 26px; }
+  .online .seat.shown .pod { --cw: clamp(32px, 4.5vh, 50px); }
+  .online .hole:not([data-n='4']) { --cw: clamp(56px, 7.6vh, 78px); }
+  .online .seat .note { font-size: 10px; }
+  .online .seat.shown:not(.me) .delta { top: calc(100% - 65px); }
+  .online .btns .act { height: 60px; }
+}
+
+/* Narrow felt: reserve a lane on either side of the five board cards. */
+.online .ofelt.compact { --cw: clamp(26px, 8.5vw, 42px); }
+.online .compact .board { gap: 3px; }
+.online .compact .mid { gap: 5px; }
+.online .compact .bet .stack { display: none; }
+.online .compact .bw b {
+  padding: 3px 6px;
+  background: #09271f;
+  box-shadow: inset 0 0 0 1px #e2bd7266;
+  color: #ffe4ab;
+}
+.online .compact .hold:not([data-n='4']) { --cw: 19px; }
+.online .compact .seat.shown .hold:not([data-n='4']) { --cw: 27px; }
+.online .compact .seat .pod { width: 40px; height: 40px; }
+.online .compact .seat:not(.shown)[data-side='l'] .hold { left: 23px; }
+.online .compact .seat:not(.shown)[data-side='r'] .hold { right: 23px; }
+.online .compact .seat.shown:not(.me) .delta { top: 31px; }
+.online .compact .dealer { width: 17px; height: 17px; margin: -8.5px; }
+.online .compact .status, .online .compact .wins { max-width: 56%; font-size: 11px; }
+@media (max-width: 390px) {
+  .fresh span { display: none; }
+  .bar .tabs button { font-size: clamp(9px, 2.85vw, 11px); }
+  .online .compact .seat .tag { padding-inline: 5px; }
+  .online .compact .seat .nm { max-width: 54px; }
+  .online .compact .seat .note { font-size: 8px; }
+}
+
+
+@media (max-width: 360px) {
+  .app { --kw: 15vw; --kh: 20vw; padding-inline: 10px; }
+  .app .cards, .app .row2, .app > .bar { gap: 5px; }
+  .app .res { padding: 10px; grid-template-columns: minmax(0, 1fr); }
+  .app .eq .n { font-size: 46px; }
+  .app .duel .eq .n { font-size: 32px; }
+  .app .plate { gap: 6px; padding: 7px; }
+  .app .plate b { font-size: 15px; }
+  .app .plate span, .app .meta, .app .acts button { font-size: 10px; }
+  .app .mk button { padding-inline: 6px; }
+  .app .mcap { font-size: 9px; }
+  .online .obar .ib { width: 32px; height: 32px; }
+  .online .obar .tabbtn { width: auto; }
+  .online[data-screen='table'] .obar .tabbtn { width: 32px; }
+}

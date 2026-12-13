@@ -13,9 +13,12 @@
     <link rel="stylesheet" href="./online.css" />
     <link rel="stylesheet" href="./online-rules.css" />
     <link rel="stylesheet" href="./online-talk.css" />
+    <link rel="stylesheet" href="./desktop.css" />
   </head>
   <body>
     <svg width="0" height="0" class="defs" aria-hidden="true">
+      <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+      <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></symbol>
       <symbol id="i-hist" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5" /><path d="M4.5 4.5v4h4" /><path d="M12 8v4.4l3 1.9" /></symbol>
       <symbol id="i-mute" viewBox="0 0 24 24"><path class="fill" d="M3.5 9.5h3.6L12 5.8v12.4l-4.9-3.7H3.5z" /><path d="M15.8 9.6l4.8 4.8M20.6 9.6l-4.8 4.8" /></symbol>
       <symbol id="i-sound" viewBox="0 0 24 24"><path class="fill" d="M3.5 9.5h3.6L12 5.8v12.4l-4.9-3.7H3.5z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a7.8 7.8 0 0 1 0 11" /></symbol>
@@ -108,29 +111,30 @@
           <b>Новая раздача</b>
           <span aria-hidden="true">или смахни стол</span>
         </button>
+        <button class="ib" data-fullscreen type="button" hidden></button>
         <button class="play" id="open-online" type="button" aria-label="Вкладка «Игра»: покер с друзьями">
           <svg><use href="#i-chip" /></svg>
           <span>игра</span>
         </button>
       </div>
-    </main>
 
-    <div class="layer" id="picker" hidden>
-      <div class="scrim" data-close></div>
-      <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="picker-title">
-        <i class="grab"></i>
-        <div class="shh">
-          <div>
-            <b id="picker-title">Карта</b>
-            <span id="picker-note"></span>
+      <div class="layer" id="picker" hidden>
+        <div class="scrim" data-close></div>
+        <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+          <i class="grab"></i>
+          <div class="shh">
+            <div>
+              <b id="picker-title">Карта</b>
+              <span id="picker-note"></span>
+            </div>
+            <button class="ib sm" type="button" data-close aria-label="Закрыть"><svg><use href="#i-x" /></svg></button>
           </div>
-          <button class="ib sm" type="button" data-close aria-label="Закрыть"><svg><use href="#i-x" /></svg></button>
-        </div>
-        <div class="dead-list" id="dead-list"></div>
-        <div class="ranks" id="ranks"></div>
-        <div class="suits" id="suits"></div>
-      </section>
-    </div>
+          <div class="dead-list" id="dead-list"></div>
+          <div class="ranks" id="ranks"></div>
+          <div class="suits" id="suits"></div>
+        </section>
+      </div>
+    </main>
 
     <div class="layer" id="insight" hidden>
       <div class="scrim" data-close></div>
@@ -196,12 +200,14 @@
           <button class="link" type="button" id="clear-history">Очистить</button>
         </div>
         <ul class="hl" id="history-list"></ul>
-        <p class="foot">20 последних раздач, только на этом телефоне</p>
+        <p class="foot">20 последних раздач, только на этом устройстве</p>
       </div>
       <div class="pane" id="pane-trainer" hidden></div>
     </section>
 
-    <section class="online" id="online" hidden aria-label="Играть онлайн"></section>
+    <section class="online" id="online" hidden aria-label="Играть онлайн">
+      <button class="ib" data-fullscreen id="online-fullscreen" type="button" hidden></button>
+    </section>
 
     <script type="module" src="./main.ts"></script>
   </body>

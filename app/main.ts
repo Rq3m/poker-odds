@@ -29,6 +29,7 @@ import {
   type Outcome,
 } from './stats.ts';
 import { mountTrainer } from './trainer-view.ts';
+import { setupFullscreen } from './fullscreen.ts';
 import { startTable } from './online/env.ts';
 import type { OnlineApi } from './online/view.ts';
 import type { Request, Response, Versus } from './worker.ts';
@@ -90,6 +91,7 @@ const inTelegram = !!tg && tg.platform !== 'unknown';
 const tgAtLeast = (v: string) => inTelegram && (tg!.isVersionAtLeast?.(v) ?? false);
 tg?.ready();
 tg?.expand();
+setupFullscreen(inTelegram ? tg : undefined);
 tg?.disableVerticalSwipes?.();
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -127,6 +129,12 @@ const potEl = $<HTMLInputElement>('pot');
 const betEl = $<HTMLInputElement>('bet');
 const soundEl = $<HTMLButtonElement>('sound');
 const pickerEl = $('picker');
+const twoColumns = matchMedia('(min-width: 900px)');
+function syncPickerLayout() {
+  pickerEl.querySelector('.sheet')!.setAttribute('aria-modal', String(!twoColumns.matches));
+}
+syncPickerLayout();
+twoColumns.addEventListener('change', syncPickerLayout);
 const pickerTitleEl = $('picker-title');
 const pickerNoteEl = $('picker-note');
 const deadListEl = $('dead-list');
@@ -1308,6 +1316,7 @@ tableEl.addEventListener(
 tabsEl.addEventListener('click', (event) => {
   const tab = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
   if (!tab || tab.dataset.mode === state.mode) return;
+  if (picking) closePicker();
   state.mode = tab.dataset.mode as Mode;
   if (versus()) {
     const taken = new Set([...state.hero, ...state.board, ...state.dead]);
@@ -1442,4 +1451,11 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 renderSound();
 render();
 recalc();
-void openOnline(startTable());
+const invitation = startTable();
+const browserOnly = !import.meta.env.DEV && !tg?.initData;
+if (browserOnly) {
+  calcSeen = true;
+  $('open-online').classList.add('telegram');
+  $('open-online').setAttribute('aria-label', 'Игра с друзьями в Telegram');
+}
+if (!browserOnly || invitation) void openOnline(invitation);

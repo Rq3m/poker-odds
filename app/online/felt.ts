@@ -45,8 +45,13 @@ type Point = { x: number; y: number };
 
 /** Seat, then bet spot, in % of the felt; slot 0 is the viewer at the bottom, then clockwise. */
 const TALL: [number, number, number, number][] = [
-  [50, 90, 50, 72], [12, 77, 27, 67], [8, 54, 23, 54], [11, 30, 25, 38], [31, 11, 37, 25],
-  [69, 11, 63, 25], [89, 30, 75, 38], [92, 54, 77, 54], [88, 77, 73, 67],
+  [50, 90, 50, 72], [12, 77, 27, 67], [8, 54, 23, 60], [11, 30, 25, 38], [31, 11, 37, 25],
+  [69, 11, 63, 25], [89, 30, 75, 38], [92, 54, 77, 60], [88, 77, 73, 67],
+];
+// Leave the whole board row clear. Side bets sit below the suits, above the bottom bets.
+const COMPACT: typeof TALL = [
+  [50, 89, 50, 74], [12, 77, 32, 69], [8, 54, 26, 62], [11, 30, 30, 33], [31, 11, 37, 25],
+  [69, 11, 63, 25], [89, 30, 70, 33], [92, 54, 74, 62], [88, 77, 68, 69],
 ];
 const WIDE: [number, number, number, number][] = [
   [50, 87, 50, 69], [23, 84, 31, 66], [8, 59, 20, 56], [12, 24, 24, 36], [33, 10, 38, 29],
@@ -166,7 +171,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     if (node.className !== value) node.className = value;
   };
 
-  let shape: 'tall' | 'wide' | '' = '';
+  let positions: typeof TALL | undefined;
   let order: number[] = [];
   let last: TableView | null = null;
   let lastSkew = 0;
@@ -183,12 +188,12 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
   function layout(): void {
     const w = el.clientWidth;
     const h = el.clientHeight;
-    const next = w > h * 1.15 ? 'wide' : 'tall';
-    if (next === shape) return placeDealer();
-    shape = next;
-    el.dataset.shape = shape;
-    const pos = shape === 'wide' ? WIDE : TALL;
-    pos.forEach(([sx, sy, bx, by], at) => {
+    const next = w > h * 1.15 ? WIDE : w <= 520 ? COMPACT : TALL;
+    if (next === positions) return placeDealer();
+    positions = next;
+    el.dataset.shape = next === WIDE ? 'wide' : 'tall';
+    el.classList.toggle('compact', next === COMPACT);
+    positions.forEach(([sx, sy, bx, by], at) => {
       seats[at]!.style.cssText = `--x:${sx}%;--y:${sy}%`;
       seats[at]!.dataset.side = sx > 55 ? 'r' : 'l';
       bets[at]!.style.cssText = `--x:${bx}%;--y:${by}%`;
@@ -205,11 +210,11 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
       dealerEl.classList.remove('on');
       return;
     }
-    const [sx, sy, bx, by] = (shape === 'wide' ? WIDE : TALL)[at]!;
+    const [sx, sy] = positions![at]!;
     const w = el.clientWidth;
     const h = el.clientHeight;
-    const x = ((sx + (bx - sx) * 0.42) / 100) * w + (sx <= 50 ? 18 : -18);
-    const y = ((sy + (by - sy) * 0.42) / 100) * h;
+    const x = sx * w / 100 + (sx <= 50 ? 1 : -1) * (positions === COMPACT ? 32 : 43);
+    const y = sy * h / 100 - (positions === COMPACT ? 37 : 44);
     // Use the destination, even while the button is sliding from its previous seat.
     const origin = centre(el);
     buttonPoint = { x: origin.x - w / 2 + x, y: origin.y - h / 2 + y };
@@ -226,7 +231,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     last = t;
     lastSkew = skew;
     order = screenOrder(t);
-    if (!shape) layout();
+    if (!positions) layout();
     const h = t.hand;
     const lastHand = t.lastHand;
     if (stage && (h || lastHand?.id !== stage.handId)) {
