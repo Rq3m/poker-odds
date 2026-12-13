@@ -206,7 +206,7 @@ Everything is relayed to every socket at the table, spectators included.
 | `{"t":"chat","text":"…"}` | member | Control characters and runs of spaces become one space, then trimmed; 1 … 200 characters, else `bad_text`. |
 | `{"t":"phrase","id":"bluff"}` | member | Quick phrase, sent as a chat line. Ids: `bluff` «Блеф!», `lucky` «Ну ты и везунчик», `nice` «Красиво сыграно», `hurry` «Давай быстрее», `think` «Дай подумать», `wow` «Вот это раздача!», `oops` «Упс…», `gg` «Хорошая игра», `thanks` «Спасибо», `sorry` «Извини». Else `bad_phrase`. |
 | `{"t":"react","emoji":"😂"}` | seated | One of 👍 👏 😂 😎 😮 🤔 😢 😡 🔥 💪 🙏 🤡, else `bad_emoji`. |
-| `{"t":"throw","item":"tomato","to":"456"}` | seated | Items: `tomato`, `egg`, `flower`, `beer`, `coffee`, `heart`, `cake`, `fish` (else `bad_item`), at another seated player (else `bad_target`). |
+| `{"t":"throw","item":"tomato","to":"456"}` | seated | Items: `tomato`, `egg`, `flower`, `beer`, `coffee`, `heart`, `cake`, `fish`, `slipper`, `confetti` (else `bad_item`), at another seated player (else `bad_target`). |
 
 Rate limit: 5 of these frames per user in any 10 s, all kinds together; more gets `rate_limited`. The table keeps the last 50 chat lines (text and phrases); reactions and throws are not kept.
 - Every deal is fair: CSPRNG (`crypto.getRandomValues`) Fisher–Yates shuffle, nothing else touches the deck. Hole cards and the board are fixed at the deal.

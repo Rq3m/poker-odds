@@ -14,7 +14,7 @@ export interface Sounds {
   pop(): void;
   /** Something thrown leaves the hand, then lands. */
   whoosh(): void;
-  splat(): void;
+  splat(item: string): void;
   /** Blinds went up. */
   level(): void;
   /** A player went out. */
@@ -123,10 +123,39 @@ export function makeSounds(enabled: () => boolean): Sounds {
         ping(t + 0.04, 1760, 0.1, 0.04);
       }),
     whoosh: () => play((t) => hiss(t, 0.32, 900, 3800, 0.12)),
-    splat: () =>
+    splat: (item) =>
       play((t) => {
-        hiss(t, 0.16, 700, 240, 0.3);
-        ping(t, 150, 0.12, 0.08);
+        switch (item) {
+          case 'tomato':
+            hiss(t, 0.19, 840, 220, 0.32);
+            return ping(t, 150, 0.12, 0.08);
+          case 'egg':
+            hiss(t, 0.05, 6200, 2100, 0.22);
+            return ping(t + 0.05, 230, 0.15, 0.08);
+          case 'beer':
+            ping(t, 1650, 0.18, 0.05);
+            return hiss(t, 0.36, 3800, 6200, 0.09);
+          case 'coffee':
+            ping(t, 380, 0.09, 0.07);
+            return ping(t + 0.07, 570, 0.13, 0.06);
+          case 'flower':
+            return [1047, 1319, 1568].forEach((f, i) => ping(t + i * 0.06, f, 0.25, 0.04));
+          case 'heart':
+            ping(t, 120, 0.17, 0.1);
+            return ping(t + 0.14, 102, 0.2, 0.09);
+          case 'cake':
+            hiss(t, 0.28, 1200, 360, 0.24);
+            return ping(t, 96, 0.25, 0.12, 'triangle');
+          case 'fish':
+            hiss(t, 0.1, 1800, 440, 0.24);
+            return hiss(t + 0.22, 0.09, 1300, 300, 0.18);
+          case 'slipper':
+            hiss(t, 0.08, 2900, 600, 0.32);
+            return ping(t, 180, 0.11, 0.1, 'triangle');
+          case 'confetti':
+            hiss(t, 0.13, 800, 7000, 0.22);
+            return [880, 1320, 1760].forEach((f, i) => ping(t + i * 0.04, f, 0.14, 0.045, 'triangle'));
+        }
       }),
     level: () =>
       play((t) => {

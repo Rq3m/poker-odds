@@ -32,6 +32,8 @@ export const ITEMS: readonly Item[] = [
   { id: 'heart', glyph: '❤️', name: 'Сердце', splash: ['#ff4d6d', '#ffc2cf'] },
   { id: 'cake', glyph: '🎂', name: 'Торт', splash: ['#ffb3c7', '#fff1d6'] },
   { id: 'fish', glyph: '🐟', name: 'Рыба', splash: ['#5aa9e6', '#c9e8ff'] },
+  { id: 'slipper', glyph: '🩴', name: 'Тапок', splash: ['#ff9142', '#ffe994'] },
+  { id: 'confetti', glyph: '🎉', name: 'Конфетти', splash: ['#ff5588', '#64e6ff'] },
 ];
 
 export const itemOf = (id: string): Item | undefined => ITEMS.find((i) => i.id === id);
