@@ -253,7 +253,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     sounds,
     buzz: buzz.felt,
     hole: () => holeCards,
-    odds: (hands, boards) =>
+    odds: (hands, boards, dead) =>
       new Promise((resolve) => {
         const id = --oddsId;
         waiting.set(id, resolve);
@@ -262,6 +262,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           kind: 'odds',
           variant: variantOf(os?.table),
           hands: hands.map((h) => h.map(fromCode)),
+          dead: dead?.map(fromCode),
           boards: boards.map((b) => b.map(fromCode)),
         } satisfies Request);
       }),

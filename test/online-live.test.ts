@@ -448,3 +448,10 @@ it('restores a personal frame and rail while preserving mute', () => {
   expect(parseLook(JSON.stringify(look))).toEqual(look);
   expect(parseLook('{"frame":"invalid"}').frame).toBe('plain');
 });
+
+it('removes first-board outs only when computing the second board', () => {
+  const hs = [fromCodes('As Ah'), fromCodes('Kd Kc')];
+  const board = fromCodes('2h 4c 7s 9s');
+  expect(showdownOdds(hs, board)[1]).toBeCloseTo(2/44);
+  expect(showdownOdds(hs, board, fromCodes('Kh'))[1]).toBeCloseTo(1/43);
+});

@@ -6,6 +6,7 @@ import type { LastHandView } from './protocol.ts';
 export interface WinningFive {
   userId: string;
   run: number;
+  category: number;
   cards: string[];
   effect: 'quads' | 'straight-flush' | 'royal' | '';
 }
@@ -40,7 +41,7 @@ export function winningFives(last: LastHandView, variant: Variant): WinningFive[
       if (!best || (run === 0 && best.category !== shown.category)) continue;
       const royal = best.cards.every(c => 'TJQKA'.includes(c[0]!));
       const effect = best.category === QUADS ? 'quads' : best.category === STRAIGHT_FLUSH ? (royal ? 'royal' : 'straight-flush') : '';
-      out.push({ userId, run, cards: best.cards, effect });
+      out.push({ userId, run, category: best.category, cards: best.cards, effect });
     }
   }
   return out;
