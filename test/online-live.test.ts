@@ -115,7 +115,8 @@ describe('chips', () => {
     expect(html.match(/chip d100/g)).toHaveLength(1);
     expect(html.match(/chip d25/g)).toHaveLength(1);
     expect(html.match(/chip d5/g)).toHaveLength(1);
-    expect(stack(20)).toBe(`<span class="col">${'<i class="chip d5"></i>'.repeat(4)}</span>`);
+    expect(stack(20).match(/chip d5/g)).toHaveLength(4);
+    expect(stack(20).match(/data-denom="5"/g)).toHaveLength(1);
   });
 
   it('splits a pot the way the server pays it', () => {
@@ -423,7 +424,34 @@ describe('table look', () => {
   it('keeps a saved choice and falls back to the default for anything unknown', () => {
     expect(parseLook(null)).toEqual(DEFAULT_LOOK);
     expect(parseLook('not json')).toEqual(DEFAULT_LOOK);
-    expect(parseLook('{"felt":"night","back":"onyx","sound":false}')).toEqual({ felt: 'night', back: 'onyx', sound: false });
-    expect(parseLook('{"felt":"pink","back":"navy","sound":"yes"}')).toEqual({ felt: 'emerald', back: 'navy', sound: true });
+    expect(parseLook('{"felt":"night","back":"onyx","sound":false}')).toEqual({ frame: 'plain', felt: 'night', back: 'onyx', sound: false });
+    expect(parseLook('{"felt":"pink","back":"navy","sound":"yes"}')).toEqual({ frame: 'plain', felt: 'emerald', back: 'navy', sound: true });
   });
+});
+
+it('reserves time for payouts even preflop and skips a late runout', async () => {
+  const { runoutGap } = await import('../app/online/scene.ts');
+  const gap = runoutGap(10000, 3830, 3, 720)!;
+  expect(gap).toBeGreaterThan(1000);
+  expect(3830 + gap * 4 + 720).toBeLessThan(10000);
+  expect(runoutGap(2400, 1770, 1, 720)).toBeNull();
+});
+
+it('labels only the exposed chip of each tower, including the largest denomination', async () => {
+  const { stack } = await import('../app/online/draw.ts');
+  expect(stack(2525).match(/data-denom="\d+"/g)).toEqual(['data-denom="1000"', 'data-denom="500"', 'data-denom="25"']);
+  expect(stack(0)).toBe('');
+});
+
+it('restores a personal frame and rail while preserving mute', () => {
+  const look = { frame: 'ice', felt: 'wood', back: 'navy', sound: false };
+  expect(parseLook(JSON.stringify(look))).toEqual(look);
+  expect(parseLook('{"frame":"invalid"}').frame).toBe('plain');
+});
+
+it('removes first-board outs only when computing the second board', () => {
+  const hs = [fromCodes('As Ah'), fromCodes('Kd Kc')];
+  const board = fromCodes('2h 4c 7s 9s');
+  expect(showdownOdds(hs, board)[1]).toBeCloseTo(2/44);
+  expect(showdownOdds(hs, board, fromCodes('Kh'))[1]).toBeCloseTo(1/43);
 });

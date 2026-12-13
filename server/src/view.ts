@@ -58,6 +58,10 @@ export interface RunView {
 }
 
 export interface LastHandView {
+  replay?: {
+    players: { seat: number; userId: string; ante: number }[];
+    actions: LoggedAction[];
+  };
   id: number;
   board: string[];
   byFold: boolean;
@@ -207,6 +211,7 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
       actions: h.log,
     },
     lastHand: last && {
+      replay: last.replay,
       id: last.id,
       board: codes(last.board),
       byFold: last.byFold,

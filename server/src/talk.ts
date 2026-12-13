@@ -21,7 +21,7 @@ export const PHRASES: Readonly<Record<string, string>> = {
   sorry: 'Извини',
 };
 
-export const ITEMS: readonly string[] = ['tomato', 'egg', 'flower', 'beer', 'coffee', 'heart', 'cake', 'fish'];
+export const ITEMS: readonly string[] = ['tomato', 'egg', 'flower', 'beer', 'coffee', 'heart', 'cake', 'fish', 'slipper', 'confetti', 'duck', 'crown', 'crystal'];
 
 export interface ChatLine {
   id: number;

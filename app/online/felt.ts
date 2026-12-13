@@ -1,9 +1,10 @@
+import { winningFives } from './winners.ts';
 import type { Sounds } from './sound.ts';
 import { avatar, cardParts, esc, stack } from './draw.ts';
 import { VARIANT_INFO, bombTag, holeCount, variantOf } from './modes.ts';
 import { MAX_SEATS, type TableView } from './protocol.ts';
 import { clockOf, rabbitCards, runLines, seatNote } from './rules.ts';
-import type { Payout, Step } from './scene.ts';
+import { runoutGap, type Payout, type Step } from './scene.ts';
 import { categoryName, chipsText, nameOf, resultLines, screenOrder, shownPots, signed, statusLine } from './state.ts';
 
 export interface FeltDeps {
@@ -14,13 +15,14 @@ export interface FeltDeps {
   /** My cards in the dock, where my deal lands. */
   hole(): HTMLElement[];
   /** Every player's share at each board, for a runout with all hands face up. */
-  odds(hands: string[][], boards: string[][]): Promise<number[][]>;
+  odds(hands: string[][], boards: string[][], dead?: string[]): Promise<number[][]>;
   /** A runout started, moved on or ended: the dock follows. */
   staged(): void;
 }
 
 export interface Stage {
   handId: number;
+  first: string[] | null;
   board: string[];
   shown: number;
   /** Board cards that have landed: the odds follow these, not the card still in the air. */
@@ -51,9 +53,9 @@ const WIDE: [number, number, number, number][] = [
   [67, 10, 62, 29], [88, 24, 76, 36], [92, 59, 80, 56], [77, 84, 69, 66],
 ];
 
-const PACE = { deal: 460, dealGap: 115, chip: 480, collect: 560, board: 560, flip: 480, payout: 720, street: 1350, bomb: 1500 };
-/** The server waits only a few seconds after an all-in, so its runout is dealt a little quicker. */
-const RUNOUT = { board: 420, flip: 380 };
+const PACE = { deal: 460, dealGap: 115, chip: 480, collect: 560, board: 560, flip: 480, payout: 720, bomb: 1500 };
+/** Slower turn and river, with pauses fitted to the actual deadline. */
+const RUNOUT = { board: 650, flip: 620 };
 /** Two boards and two payouts have to fit in the same pause. */
 const TWICE = { board: 300, flip: 240, payout: 520 };
 const EASE = 'cubic-bezier(0.25, 0.8, 0.3, 1)';
@@ -115,6 +117,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     <div class="oval" aria-hidden="true"><i class="inlay"></i><b class="brand"></b></div>
     <div class="dim" aria-hidden="true"></div>
     <div class="mid">
+      <b class="rare"></b>
       <p class="btag"></p>
       <div class="pot"><span class="stack"></span><span class="potnum"></span></div>
       <div class="board" data-run="1">${'<span class="slot"><span class="c3"><span class="pc blank"></span><i class="cb"></i></span></span>'.repeat(5)}</div>
@@ -193,10 +196,12 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     placeDealer();
   }
 
+  let buttonPoint: Point | null = null;
   function placeDealer(): void {
     const button = last?.hand?.button ?? -1;
     const at = order.indexOf(button);
     if (at < 0) {
+      buttonPoint = null;
       dealerEl.classList.remove('on');
       return;
     }
@@ -205,6 +210,9 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     const h = el.clientHeight;
     const x = ((sx + (bx - sx) * 0.42) / 100) * w + (sx <= 50 ? 18 : -18);
     const y = ((sy + (by - sy) * 0.42) / 100) * h;
+    // Use the destination, even while the button is sliding from its previous seat.
+    const origin = centre(el);
+    buttonPoint = { x: origin.x - w / 2 + x, y: origin.y - h / 2 + y };
     dealerEl.style.transition = dealerEl.classList.contains('on') ? '' : 'opacity 0.3s';
     dealerEl.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     dealerEl.classList.add('on');
@@ -221,8 +229,21 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     if (!shape) layout();
     const h = t.hand;
     const lastHand = t.lastHand;
+    if (stage && (h || lastHand?.id !== stage.handId)) {
+      stageTimers.forEach(clearTimeout);
+      stageTimers = [];
+      stage = null;
+    }
     const staged = stage && lastHand?.id === stage.handId ? stage : null;
     const result = h === null && lastHand !== null && !staged;
+    const fives = result ? winningFives(lastHand!, variantOf(t)) : [];
+    const handName = (id: string, category: number, run = 0) =>
+      fives.some(f => f.userId === id && f.run === run && f.effect === 'royal') ? 'роял-флеш' : categoryName(category);
+    const mark = (node: HTMLElement, code: string | null, owner?: string, run?: number) => {
+      const five = code && fives.find(f => (owner === undefined || owner === f.userId) && (run === undefined || f.run === run) && f.cards.includes(code));
+      node.classList.toggle('winning', !!five);
+      node.dataset.effect = five ? five.effect : '';
+    };
     const seatedMe = t.you.seat !== null;
     const cards = holeCount(t);
     el.dataset.variant = variantOf(t);
@@ -257,6 +278,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
           (s.sittingOut || !s.online) && 'away',
           won && 'won',
           staged?.hands.has(seat) && 'inv',
+          (at === 4 || at === 5) && 'top-row',
           shownCards && 'shown',
         ]
           .filter(Boolean)
@@ -270,14 +292,23 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
       }
       const holding = !me && ((!!h && s.inHand && !s.folded) || !!shownCards);
       show(hold, holding);
-      hold.querySelectorAll<HTMLElement>('.c3').forEach((c3, k) => setCard(c3, shownCards?.[k] ?? null, !!shownCards));
+      hold.querySelectorAll<HTMLElement>('.c3').forEach((c3, k) => {
+        setCard(c3, shownCards?.[k] ?? null, !!shownCards);
+        mark(c3, holding ? shownCards?.[k] ?? null : null, s.userId);
+      });
       text(q('.nm', node), s.name);
       text(q('.ck', node), (s.allIn && h) || staged?.hands.has(seat) ? 'олл-ин' : chipsText(s.chips));
       const shown = result ? lastHand!.shown[s.userId] : undefined;
-      const note = shown && shown.category !== null ? categoryName(shown.category) : s.inHand && s.folded && h ? 'пас' : seatNote(t, seat);
+      const winning = fives.find(f => f.userId === s.userId);
+      const note = winning ? handName(s.userId, winning.category, winning.run)
+        : shown && shown.category !== null && !lastHand?.runs ? categoryName(shown.category)
+        : s.inHand && s.folded && h ? 'пас' : seatNote(t, seat);
       text(q('.note', node), note);
       const odds = staged?.odds?.get(staged.seen)?.[[...staged.hands.keys()].indexOf(seat)];
       const oddsEl = q('.odds', node);
+      const values = staged?.odds?.get(staged.seen);
+      oddsEl.classList.toggle('leader', odds !== undefined && !!values && odds === Math.max(...values));
+      oddsEl.style.setProperty('--chance', (odds ?? 0) * 100 + '%');
       text(oddsEl, staged?.hands.has(seat) ? (odds === undefined ? '··' : `${Math.round(odds * 100)}%`) : '');
       const delta = result ? (lastHand!.delta[s.userId] ?? 0) : 0;
       const deltaEl = q('.delta', node);
@@ -304,11 +335,13 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
         const code = cards[i] ?? ghost?.[i - cards.length] ?? null;
         slot.classList.toggle('on', !!code);
         slot.classList.toggle('rabbit', !!code && i >= cards.length);
-        setCard(slot.firstElementChild as HTMLElement, code, true);
+        const c3 = slot.firstElementChild as HTMLElement;
+        setCard(c3, code, true);
+        mark(c3, code, undefined, row === slots ? 0 : 1);
       });
-    lay(slots, runs ? runs[0]!.board : board, rabbit);
-    lay(slots2, runs?.[1]?.board ?? [], null);
-    midEl.classList.toggle('twice', !!runs);
+    lay(slots, staged?.first ?? (runs ? runs[0]!.board : board), rabbit);
+    lay(slots2, staged?.first ? board : runs?.[1]?.board ?? [], null);
+    midEl.classList.toggle('twice', !!runs || !!staged?.first);
 
     if (h) {
       const bet = t.seats.reduce((sum, s) => sum + (s?.bet ?? 0), 0);
@@ -346,14 +379,21 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
               const who = r.winners.map((id) => esc(id === t.you.userId ? 'Ты' : nameOf(t, id)));
               const names = who.length > 1 ? `${who.slice(0, -1).join(', ')} и ${who.at(-1)}` : who[0];
               const verb = who.length > 1 ? 'делят' : who[0] === 'Ты' ? 'забираешь' : 'забирает';
-              const what = r.category !== null ? ` · ${categoryName(r.category)}` : '';
+              const what = r.category !== null ? ` · ${handName(r.winners[0]!, r.category)}` : '';
               return `<li${r.main ? '' : ' class="side"'}><b>${names}</b> ${verb} ${r.main ? '' : 'побочный '}${chipsText(r.amount)}${what}</li>`;
             })
             .join('')
         : '',
     );
-    text(statusEl, staged ? 'Все карты открыты' : statusLine(t, now, skew));
+    const rare = fives.find(f => f.effect === 'royal') ?? fives.find(f => f.effect);
+    const names = { quads: '◆ ◆ ◆ ◆   КАРЕ', 'straight-flush': '✦ СТРИТ-ФЛЕШ ✦', royal: '♛ РОЯЛ-ФЛЕШ ♛' };
+    const banner = q('.rare');
+    banner.dataset.effect = rare?.effect ?? '';
+    text(banner, rare?.effect ? names[rare.effect] : '');
+    const allInTitle = lastHand?.runs ? 'ОЛЛ-ИН · доска ' + (staged?.first ? 2 : 1) : 'ОЛЛ-ИН · доля при вскрытии';
+    text(statusEl, staged ? allInTitle : statusLine(t, now, skew));
 
+    el.classList.toggle('showdown', !!staged || (result && !!Object.keys(lastHand!.shown).length));
     el.classList.toggle('live', !!h);
     el.classList.toggle('allin', !!staged);
     deps.root.classList.toggle('allin', !!staged);
@@ -506,7 +546,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     if (!steps.length) return;
     if (steps.some((s) => s.kind === 'deal')) finishStage();
     if (calm.matches) {
-      for (const s of steps) if (s.kind === 'runout') runout(s, t, [], 0);
+      for (const s of steps) if (s.kind === 'runout' || s.kind === 'twice') runout(s, t, [], 0);
       return;
     }
     const now = performance.now();
@@ -544,7 +584,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
               const delay = at + (round * n + k) * gap;
               const target = seat === mine ? deps.hole()[round] : seatNode(seat)?.querySelectorAll<HTMLElement>('.cw')[round];
               if (!target) return;
-              flyIn(target, deck, delay, PACE.deal, { rotate: tilt(round), scale: seat === mine ? 0.55 : 0.9 });
+              flyIn(target, buttonPoint ?? deck, delay, PACE.deal, { fade: true, rotate: tilt(round), scale: seat === mine ? 0.55 : 0.9 });
               after(delay, deps.sounds.deal);
             });
           }
@@ -595,6 +635,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
           at += PACE.flip;
           break;
         }
+        case 'twice':
         case 'runout': {
           rest = steps.slice(i + 1);
           runout(s, t, rest, Math.min(at, 500));
@@ -603,9 +644,6 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
         }
         case 'payout':
           at = payout(s.pots, t, pot, at);
-          break;
-        case 'twice':
-          at = twice(s, t, deck, at);
           break;
       }
     }
@@ -653,75 +691,89 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     return land;
   }
 
-  /** Run it twice: the first board is finished and paid, then the second, its shared cards slid down from the first. */
-  function twice(s: Extract<Step, { kind: 'twice' }>, t: TableView, deck: Point, at: number): number {
-    s.runs.forEach((run, r) => {
-      const row = r === 0 ? slots : slots2;
-      if (r === 1) {
-        for (let k = 0; k < s.from; k++) flyIn(row[k]!, centre(slots[k]!), at, 320, { fade: true });
-        if (s.from) at += 360;
-      }
-      at = dealBoard(s.from, run.board.length - s.from, deck, at, TWICE, row);
-      const boardEl = row[0]!.parentElement!;
-      pulse(boardEl, at);
-      at = payout(run.pots, t, centre(potEl), at + 120, { pace: TWICE.payout, last: r === s.runs.length - 1 });
-    });
-    return at;
-  }
-
   /* ---------- all in ---------- */
 
-  function runout(s: Extract<Step, { kind: 'runout' }>, t: TableView, rest: Step[], at: number): void {
+  function runout(s: Extract<Step, { kind: 'runout' | 'twice' }>, t: TableView, rest: Step[], at: number): void {
     finishStage();
-    const handId = t.lastHand!.id;
-    stage = { handId, board: s.board, shown: s.from, seen: s.from, hands: new Map(s.hands.map((h) => [h.seat, h.cards])), odds: null };
-    const hands = s.hands.map((h) => h.cards);
-    const boards: string[][] = [];
-    for (let n = s.from; n <= 5; n = n === 0 ? 3 : n + 1) boards.push(s.board.slice(0, n));
-    const lengths = boards.map((b) => b.length);
-    const staged = stage;
-    void deps.odds(hands, boards).then((all) => {
-      if (stage !== staged) return;
-      staged.odds = new Map(all.map((o, k) => [lengths[k]!, o]));
-      redraw();
+    const result = t.lastHand!;
+    const hands = s.kind === 'runout' ? s.hands : t.seats.flatMap((p, seat) => {
+      const shown = p && result.shown[p.userId];
+      return shown ? [{ seat, cards: shown.cards }] : [];
     });
+    if (hands.length < 2 || hands.length !== Object.keys(result.shown).length || hands.some(h => h.cards.length !== holeCount(t))) return;
+    const runs = s.kind === 'twice' ? s.runs : [{ board: s.board, pots: rest.find(step => step.kind === 'payout')?.pots ?? [] }];
+    const pace = s.kind === 'twice' ? TWICE : { ...RUNOUT, payout: PACE.payout };
+    const streets: { from: number; next: number; duration: number }[] = [];
+    for (let from = s.from; from < 5;) {
+      const next = from === 0 ? 3 : from + 1;
+      streets.push({ from, next, duration: pace.board + (from === 0 ? 140 : pace.flip) });
+      from = next;
+    }
+    const dealing = streets.reduce((sum, street) => sum + street.duration, 0);
+    const payments = runs.map(run => pace.payout + Math.max(0, run.pots.length - 1) * 260);
+    const remaining = t.nextHandAt === null ? 10000 : t.nextHandAt + lastSkew - Date.now();
+    const gap = runoutGap(remaining - at, dealing * runs.length, (streets.length + 1) * runs.length - 1,
+      payments.reduce((sum, ms) => sum + ms, 0));
+    if (gap === null) return;
+
     const redraw = () => {
       if (last) sync(last, Date.now(), lastSkew);
       deps.staged();
     };
-    redraw();
     const cue = (ms: number, fn: () => void) => stageTimers.push(setTimeout(fn, ms));
+    const staged: Stage = { handId: result.id, first: null, board: runs[0]!.board, shown: s.from, seen: s.from,
+      hands: new Map(hands.map(h => [h.seat, h.cards])), odds: null };
+    stage = staged;
     cue(at, () => {
+      if (calm.matches) return;
       deps.buzz('heavy');
-      for (const seat of stage?.hands.keys() ?? []) pulse(q('.ava', seatNode(seat)!), 0);
+      for (const seat of staged.hands.keys()) pulse(q('.ava', seatNode(seat)!), 0);
     });
-    const streets: [number, number][] = [];
-    for (let n = s.from; n < 5; n = n === 0 ? 3 : n + 1) streets.push([n, n === 0 ? 3 : n + 1]);
-    const dealt = (from: number, next: number) => (next - from === 3 ? RUNOUT.board + 140 : RUNOUT.board + RUNOUT.flip);
-    const dealing = streets.reduce((sum, [from, next]) => sum + dealt(from, next), 0);
-    const left = Math.min(6000, t.nextHandAt === null ? 6000 : t.nextHandAt + lastSkew - Date.now()) - at - PACE.payout - 700;
-    const gap = Math.max(250, Math.min(PACE.street, (left - dealing) / (streets.length + 1)));
-    let when = at + gap;
-    for (const [from, next] of streets) {
-      cue(when, () => {
-        if (stage !== staged) return;
-        staged.shown = next;
+
+    let when = at;
+    runs.forEach((run, index) => {
+      const row = index === 0 ? slots : slots2;
+      const lengths = [s.from, ...streets.map(street => street.next)];
+      // The first run's non-shared cards are dead only for the second run.
+      const dead = index === 0 ? [] : runs[0]!.board.slice(s.from);
+      let odds: Stage['odds'] = null;
+      void deps.odds(hands.map(h => h.cards), lengths.map(n => run.board.slice(0, n)), dead).then(all => {
+        odds = new Map(all.map((o, k) => [lengths[k]!, o]));
+        if (stage !== staged || staged.board !== run.board) return;
+        staged.odds = odds;
         redraw();
-        const landed = calm.matches ? 0 : dealBoard(from, next - from, centre(deckEl), 0, RUNOUT);
-        stageTimers.push(
-          setTimeout(() => {
-            if (stage !== staged) return;
+      });
+      if (index === 0) redraw();
+      else cue(when, () => {
+        staged.first = runs[0]!.board;
+        staged.board = run.board;
+        staged.seen = staged.shown = s.from;
+        staged.odds = odds;
+        redraw();
+        if (!calm.matches) for (let k = 0; k < s.from; k++) flyIn(row[k]!, centre(slots[k]!), 0, 240, { fade: true });
+      });
+      when += gap;
+      for (const { from, next, duration } of streets) {
+        cue(when, () => {
+          staged.shown = next;
+          redraw();
+          const landed = calm.matches ? 0 : dealBoard(from, next - from, centre(deckEl), 0, pace, row);
+          cue(landed, () => {
             staged.seen = next;
             redraw();
-          }, landed),
-        );
+          });
+        });
+        when += gap + duration;
+      }
+      cue(when, () => {
+        const final = index === runs.length - 1;
+        if (final) {
+          if (!calm.matches) busyUntil = performance.now() + payments[index]!;
+          finishStage();
+        }
+        if (!calm.matches && last && run.pots.length) payout(run.pots, last, centre(potEl), 0, { pace: pace.payout, last: final });
       });
-      when += gap + dealt(from, next);
-    }
-    cue(when, () => {
-      if (stage !== staged) return;
-      finishStage();
-      if (!calm.matches && last) play(rest, last);
+      when += payments[index]!;
     });
   }
 

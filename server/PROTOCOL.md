@@ -96,6 +96,10 @@ The frames are the same at a tournament table; what some of them mean there is i
   },                               // action: fold check call bet raise allin, blinds sb bb straddle post bomb
   "lastHand": {                    // the hand that ended last
     "id": 6, "board": ["…"], "byFold": false,
+    "replay": {                    // optional public history of this completed hand
+      "players": [{ "seat": 1, "userId": "123", "ante": 0 }, { "seat": 2, "userId": "456", "ante": 0 }],
+      "actions": [{ "seat": 1, "street": "preflop", "action": "sb", "to": 5 } /* … */]
+    },
     "pots": [{ "amount": 300, "eligible": ["123", "456"], "winners": ["123"] }],   // main pot first, then side pots
     "delta": { "123": 150, "456": -150 },
     "shown": { "123": { "cards": ["Ks", "Kd"], "category": 3 } },  // see Show or muck; category null unless both cards and a full board
@@ -126,6 +130,8 @@ Each seat also has `timeBank` (ms left in the player's time bank), `straddle` (p
 `bomb`: `every` and `blinds` as set with the `bomb` frame, `marked` = the creator marked the next hand, `handsLeft` = hands before the next bomb pot (0: the next hand is one), `null` when none is coming; always `null` at a tournament.
 
 `lastHand.pots[].winners` with a board run twice: everyone who won either half.
+
+`lastHand.replay` is optional. Older clients can ignore it. Older servers and hands saved before this addition may omit it. In that case only the known result is available. Each player entry preserves the original seat, participant ID and ante actually paid. Actions follow `hand.actions` in order, including the final action. Each `to` is the seat's total bet on that street, excluding antes. The optional `auto: true` marks a timeout. The replay contains no cards. Use public board prefixes by street, completed `runs` and only `lastHand.shown` at the result. Private `you.hole` and `you.rabbit` are never replay inputs.
 
 ### Server → client
 
@@ -206,7 +212,9 @@ Everything is relayed to every socket at the table, spectators included.
 | `{"t":"chat","text":"…"}` | member | Control characters and runs of spaces become one space, then trimmed; 1 … 200 characters, else `bad_text`. |
 | `{"t":"phrase","id":"bluff"}` | member | Quick phrase, sent as a chat line. Ids: `bluff` «Блеф!», `lucky` «Ну ты и везунчик», `nice` «Красиво сыграно», `hurry` «Давай быстрее», `think` «Дай подумать», `wow` «Вот это раздача!», `oops` «Упс…», `gg` «Хорошая игра», `thanks` «Спасибо», `sorry` «Извини». Else `bad_phrase`. |
 | `{"t":"react","emoji":"😂"}` | seated | One of 👍 👏 😂 😎 😮 🤔 😢 😡 🔥 💪 🙏 🤡, else `bad_emoji`. |
-| `{"t":"throw","item":"tomato","to":"456"}` | seated | Items: `tomato`, `egg`, `flower`, `beer`, `coffee`, `heart`, `cake`, `fish` (else `bad_item`), at another seated player (else `bad_target`). |
+| `{"t":"throw","item":"tomato","to":"456"}` | seated | Items: `tomato`, `egg`, `flower`, `beer`, `coffee`, `heart`, `cake`, `fish`, `slipper`, `confetti` and free gifts `duck`, `crown`, `crystal` (else `bad_item`), at another seated player (else `bad_target`). |
+
+Gifts use the same ephemeral `throw` broadcast to all clients including the recipient. They do not change stacks or balances. Older servers reject unknown items with `bad_item`.
 
 Rate limit: 5 of these frames per user in any 10 s, all kinds together; more gets `rate_limited`. The table keeps the last 50 chat lines (text and phrases); reactions and throws are not kept.
 - Every deal is fair: CSPRNG (`crypto.getRandomValues`) Fisher–Yates shuffle, nothing else touches the deck. Hole cards and the board are fixed at the deal.

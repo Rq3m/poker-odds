@@ -697,21 +697,33 @@
   --c: #f1ede4;
   --e: #b4ac9b;
   --s: #2d5bb0;
-  display: block;
-  width: 18px;
-  height: 10px;
-  border-radius: 50%;
-  background: repeating-conic-gradient(var(--s) 0 13deg, var(--c) 13deg 45deg);
-  box-shadow:
-    inset 0 0 0 2.6px var(--c),
-    inset 0 0 0 3.3px rgb(255 255 255 / 0.35),
-    0 2.5px 0 var(--e),
-    0 3.5px 2px rgb(0 0 0 / 0.35);
+  display:grid;
+  place-items:center;
+  width:24px;
+  height:16px;
+  border-radius:50%;
+  background:radial-gradient(ellipse, var(--c) 53%, transparent 56%),
+    repeating-conic-gradient(var(--s) 0 16deg, var(--c) 16deg 45deg);
+  box-shadow:inset 0 1px 1px #ffffff90, inset 0 -1px 0 #0005, 0 2px var(--e), 0 3px 2px #000b;
 }
 
-.online .chip:not(:first-child) {
-  margin-bottom: -7px;
+.online .chip:not(:first-child) { margin-bottom:-13px; }
+.online .chip[data-denom]::after {
+  content:attr(data-denom);
+  display:grid;
+  place-items:center;
+  width:78%;
+  height:76%;
+  border-radius:50%;
+  background:#fff6de;
+  color:#141417;
+  font:900 9px/1 var(--ff-b);
+  letter-spacing:-.05em;
+  box-shadow:0 0 0 1px var(--e);
 }
+.online .chip.d1000::after { font-size:8px; }
+.online .bet .stack { gap:0; }
+.online .bet .col + .col { margin-left:-3px; }
 
 .online .chip.d5 {
   --c: #c8303b;
@@ -780,9 +792,9 @@
   border: 1px solid rgb(226 189 114 / 0.2);
 }
 
-.online .dim {
+.online .felt > .dim {
   position: absolute;
-  inset: -40px -20px;
+  inset: 0 -20px;
   z-index: 4;
   background: radial-gradient(60% 50% at 50% 50%, rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.72));
   opacity: 0;
@@ -790,7 +802,7 @@
   transition: opacity 0.5s;
 }
 
-.online .felt.allin .dim {
+.online .felt.allin > .dim {
   opacity: 1;
 }
 
@@ -2898,3 +2910,84 @@
     font-size: 40px;
   }
 }
+
+.online .rp { display:grid; gap:10px; overflow:auto; }
+.online .rp-cards, .online .rp-player, .online .rp-player span { display:flex; gap:4px; align-items:center; }
+.online .rp-cards { min-height:58px; justify-content:center; }
+.online .rp .pc { width:40px; height:56px; font-size:17px; }
+.online .rp-player { border-top:1px solid #ffffff18; padding:6px; overflow-wrap:anywhere; }
+.online .rp-player span { display:flex; flex:none; margin-left:auto; }
+.online .rp-player b { white-space:nowrap; }
+.online .rp-player .pc { --cw:24px; width:24px; height:34px; }
+
+.online .raise .presets { gap:3px; }
+.online .raise .presets button { min-width:0; padding:0 1px; font-size:clamp(11px,3.2vw,14px); }
+.online .raise .presets small { font-size:clamp(9px,2.7vw,11px); overflow-wrap:anywhere; }
+.online .rp { grid-template-columns:minmax(0,1fr); }
+.online .rp strong { overflow-wrap:anywhere; line-height:1.3; }
+
+.online .inv .odds {
+  bottom:calc(100% + 15px); min-width:52px; text-align:center;
+  padding:4px 6px 6px; color:#fff; font-size:14px; background:#0a121b;
+  border:1px solid #718695; overflow:hidden; pointer-events:none;
+}
+.online .inv .odds::after {
+  content:''; position:absolute; bottom:0; left:0; height:3px;
+  width:var(--chance); background:#86ccff;
+}
+.online .inv .odds.leader { border-color:#efc770; color:#ffe3a2; box-shadow:0 0 15px #f7bc5055; }
+.online .inv .odds.leader::after { background:#ffc34f; }
+.online .felt.allin .status { color:#ffe3a2; letter-spacing:.04em; }
+.online .seat.inv.top-row .odds { bottom:-10px; }
+@media (prefers-reduced-motion:no-preference) {
+  .online .inv .odds::after { transition:width .44s ease-out; }
+  .online .inv .odds.leader { animation:odds-glow 1.4s ease-in-out infinite alternate; }
+  @keyframes odds-glow { to { box-shadow:0 0 20px #ffc14a99; } }
+}
+
+.online .winning .pc { outline:2px solid #ffdc81; box-shadow:0 0 11px #ffbb4599; }
+.online .rare { position:absolute; bottom:calc(100% + 6px); color:#ffe19b; font:800 13px/1.3 var(--ff-b); letter-spacing:.09em; pointer-events:none; text-shadow:0 2px 6px #000; }
+.online [data-effect="straight-flush"] .pc { outline-color:#79f1ec; }
+.online .rare[data-effect="straight-flush"] { color:#91fff2; }
+.online [data-effect="royal"] .pc { background:linear-gradient(125deg,#fffdfa 30%,#ffe39a 50%,#fffdfa 70%); background-size:300% 100%; }
+@media (prefers-reduced-motion:no-preference) {
+  .online [data-effect="quads"] .pc { animation:quad-stamp .58s ease-out 2; }
+  .online [data-effect="straight-flush"] .pc { animation:flush-wave .85s ease-in-out 2; }
+  .online .slot:nth-child(2) .winning { --wave:.09s; }
+  .online .slot:nth-child(3) .winning { --wave:.18s; }
+  .online .slot:nth-child(4) .winning { --wave:.27s; }
+  .online .slot:nth-child(5) .winning { --wave:.36s; }
+  .online .slot [data-effect="straight-flush"] .pc { animation-delay:var(--wave,0s); }
+  .online [data-effect="royal"] .pc { animation:royal-gilt 1.65s ease-in-out 2; }
+  .online .rare[data-effect="royal"] { animation:crown-rise .9s ease-out; }
+  @keyframes quad-stamp { 35% { scale:1.09; box-shadow:0 0 0 6px #f6a84977; } }
+  @keyframes flush-wave { 50% { translate:0 -6px; box-shadow:0 0 18px #76fff5; } }
+  @keyframes royal-gilt { 50% { background-position:100% 0; box-shadow:0 0 20px #ffc342; } }
+  @keyframes crown-rise { from { translate:0 10px; opacity:0; } }
+}
+
+.online[data-felt='blue'], .online .felt-blue { --felt-a:#228aca; --felt-b:#085183; --felt-c:#06223d; }
+.online[data-felt='black'], .online .felt-black { --felt-a:#393c45; --felt-b:#202126; --felt-c:#08090b; }
+.online[data-felt='wood'], .online .felt-wood { --felt-a:#337366; --felt-b:#15483f; --felt-c:#091f1a; }
+.online[data-felt='wood'] .oval::before, .online .felt-wood i::before {
+  content:''; position:absolute; inset:-13px; padding:13px; border-radius:inherit; pointer-events:none;
+  background:repeating-linear-gradient(8deg,#4f2512,#a86133 3px,#814524 6px,#693816 8px,#c4834a 10px);
+  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  mask-composite:exclude;
+}
+.online .felt-wood i { position:relative; }
+.online .felt-wood i::before { inset:-5px; padding:5px; }
+.online .frames i { width:32px; height:32px; display:grid; place-items:center; border-radius:50%; background:#262933; font:20px/1 serif; color:#fff; }
+.online [data-frame='gold'], .online[data-frame='gold'] :is(.seat.me .ava,.whoami .face) {
+  outline:3px double #ffda7c; outline-offset:1px; filter:drop-shadow(0 0 4px #ee9f3690);
+}
+.online [data-frame='ice'], .online[data-frame='ice'] :is(.seat.me .ava,.whoami .face) {
+  outline:2px solid #90e7ff; outline-offset:2px; filter:drop-shadow(0 0 5px #55beffad);
+}
+
+.online .chip[data-denom] { z-index:1; }
+.online .mid :is(.wins,.status) { max-width:calc(100% - 62px); overflow-wrap:anywhere; }
+.online .mid .pot:not(.on) { display:none; }
+.online .mid:has(.rare:not(:empty)) .rare { bottom:calc(100% + 13px); }
+.online .seat.shown.top-row { margin-top:12px; }
+.online .seat.inv.top-row { margin-top:14px; }

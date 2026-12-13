@@ -16,6 +16,7 @@ export const PHRASES: readonly (readonly [string, string])[] = [
 ];
 
 export interface Item {
+  gift?: boolean;
   id: string;
   glyph: string;
   name: string;
@@ -32,9 +33,17 @@ export const ITEMS: readonly Item[] = [
   { id: 'heart', glyph: '❤️', name: 'Сердце', splash: ['#ff4d6d', '#ffc2cf'] },
   { id: 'cake', glyph: '🎂', name: 'Торт', splash: ['#ffb3c7', '#fff1d6'] },
   { id: 'fish', glyph: '🐟', name: 'Рыба', splash: ['#5aa9e6', '#c9e8ff'] },
+  { id: 'slipper', glyph: '🩴', name: 'Тапок', splash: ['#ff9142', '#ffe994'] },
+  { id: 'confetti', glyph: '🎉', name: 'Конфетти', splash: ['#ff5588', '#64e6ff'] },
 ];
 
-export const itemOf = (id: string): Item | undefined => ITEMS.find((i) => i.id === id);
+export const GIFTS: readonly Item[] = [
+  { id: 'duck', gift: true, glyph: '🦆', name: 'Утка удачи', splash: ['#ffda57','#88ebc5'] },
+  { id: 'crown', gift: true, glyph: '👑', name: 'Король паса', splash: ['#ffb84c','#ffeeac'] },
+  { id: 'crystal', gift: true, glyph: '🔮', name: 'Дар ривера', splash: ['#bd8aff','#72c7ff'] },
+];
+
+export const itemOf = (id: string): Item | undefined => [...ITEMS, ...GIFTS].find((i) => i.id === id);
 
 export const CHAT_KEPT = 50;
 export const CHAT_MAX = 200;

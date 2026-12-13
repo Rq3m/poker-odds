@@ -304,7 +304,9 @@ describe('actions', () => {
     const o = raiseOptions(table())!;
     expect(o).toMatchObject({ min: 20, max: 1000, bet: false, step: 5 });
     expect(o.presets).toEqual([
-      { label: '½ банка', to: 25 },
+      { label: '⅓', to: 20 },
+      { label: '½', to: 25 },
+      { label: '¾', to: 30 },
       { label: 'Банк', to: 35 },
       { label: 'Олл-ин', to: 1000 },
     ]);
@@ -317,12 +319,12 @@ describe('actions', () => {
     });
     const o = raiseOptions(t)!;
     expect(o.bet).toBe(true);
-    expect(o.presets.map((p) => p.to)).toEqual([15, 30, 990]);
+    expect(o.presets.map((p) => p.to)).toEqual([10, 15, 25, 30, 990]);
     const odd = table({
       hand: hand({ street: 'flop', pot: 37, currentBet: 0 }),
       you: { ...table().you, legal: { canCheck: true, toCall: 0, canRaise: true, minRaiseTo: 10, maxRaiseTo: 990 } },
     });
-    expect(raiseOptions(odd)!.presets.map((p) => p.to)).toEqual([20, 35, 990]);
+    expect(raiseOptions(odd)!.presets.map((p) => p.to)).toEqual([10, 20, 30, 35, 990]);
     const tiny = table({
       hand: hand({ street: 'flop', pot: 8, currentBet: 0 }),
       you: { ...table().you, legal: { canCheck: true, toCall: 0, canRaise: true, minRaiseTo: 10, maxRaiseTo: 990 } },
@@ -333,7 +335,8 @@ describe('actions', () => {
   it('drops presets that are all in anyway, and has none when raising is closed', () => {
     const short = table({ you: { ...table().you, legal: { canCheck: false, toCall: 10, canRaise: true, minRaiseTo: 20, maxRaiseTo: 30 } } });
     expect(raiseOptions(short)!.presets).toEqual([
-      { label: '½ банка', to: 25 },
+      { label: '⅓', to: 20 },
+      { label: '½', to: 25 },
       { label: 'Олл-ин', to: 30 },
     ]);
     expect(raiseOptions(table({ you: { ...table().you, legal: { canCheck: false, toCall: 10, canRaise: false, minRaiseTo: 20, maxRaiseTo: 1000 } } }))).toBeNull();

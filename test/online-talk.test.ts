@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { parseFrame } from '../app/online/protocol.ts';
 import type { ChatLine, SeatView, TableView } from '../app/online/protocol.ts';
+import { flight, nextSeries } from '../app/online/flight.ts';
 import { Presence } from '../app/online/presence.ts';
 import {
   BACKOFF_MS,
   ITEMS,
+  GIFTS,
   TALK_BURST,
   TALK_WINDOW_MS,
   bubbleText,
@@ -148,10 +150,33 @@ describe('reactions and throws', () => {
   });
 
   it('knows every item the server accepts, each with its splash colours', () => {
-    expect(ITEMS.map((i) => i.id)).toEqual(['tomato', 'egg', 'flower', 'beer', 'coffee', 'heart', 'cake', 'fish']);
+    expect(ITEMS.map((i) => i.id)).toEqual(['tomato', 'egg', 'flower', 'beer', 'coffee', 'heart', 'cake', 'fish', 'slipper', 'confetti']);
     for (const i of ITEMS) expect(i.splash).toHaveLength(2);
     expect(itemOf('beer')?.glyph).toBe('🍺');
     expect(itemOf('brick')).toBeUndefined();
+  });
+});
+
+describe('table throws', () => {
+  it('counts only the same direction in a short burst and caps the badge at three', () => {
+    const first = nextSeries(undefined, '1', '2', 10);
+    const second = nextSeries(first, '1', '2', 1010);
+    const third = nextSeries(second, '1', '2', 3010);
+    expect([first.count, second.count, third.count]).toEqual([1, 2, 3]);
+    expect(nextSeries(third, '1', '2', 3020).count).toBe(3);
+    expect(nextSeries(third, '2', '1', 3020).count).toBe(1);
+    expect(nextSeries(third, '1', '3', 3020).count).toBe(1);
+    expect(nextSeries(third, '1', '2', 7011).count).toBe(1);
+  });
+
+  it('bows inward on the top rail and leaves room for the spinning glyph', () => {
+    const { frames, duration } = flight({ x: 16, y: 22 }, { x: 280, y: 22 }, 292, 360);
+    expect(duration).toBeGreaterThan(1000);
+    expect(frames[8]!.y).toBeGreaterThan(frames[0]!.y);
+    for (const { x, y } of frames) {
+      expect(Math.min(x, y, 292 - x, 360 - y)).toBeGreaterThanOrEqual(28);
+    }
+    expect(frames.at(-1)?.transform).toContain('rotate(540deg)');
   });
 });
 
@@ -174,4 +199,12 @@ describe('presence', () => {
     expect(p.reconnected()).toBe(false);
     expect(p.set('app', true)).toBe(true);
   });
+});
+
+it('resolves free gifts separately from the original throw set', () => {
+  expect(GIFTS.length).toBeGreaterThanOrEqual(3);
+  for (const gift of GIFTS) {
+    expect(itemOf(gift.id)?.gift).toBe(true);
+    expect(ITEMS).not.toContain(gift);
+  }
 });

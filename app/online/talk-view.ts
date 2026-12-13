@@ -2,11 +2,13 @@ import { avatar, esc } from './draw.ts';
 import { morph } from './patch.ts';
 import type { ChatLine, TableView, TalkFrame } from './protocol.ts';
 import type { Kit } from './rules-view.ts';
-import { screenOrder } from './state.ts';
+import { tableThrows } from './throws.ts';
+import { myTurn, nameOf, screenOrder } from './state.ts';
 import {
   CHAT_MAX,
   EMOJIS,
   ITEMS,
+  GIFTS,
   PHRASES,
   bubbleText,
   canReact,
@@ -56,6 +58,8 @@ export function mountTalk(kit: Kit): TalkUi {
   let waitTimer: ReturnType<typeof setInterval> | null = null;
   let target: string | null = null;
   let draft = '';
+  let repeat: { item: Item; to: string } | null = null;
+  const throws = tableThrows(kit, calm);
 
   /* ---------- where things are ---------- */
 
@@ -155,67 +159,6 @@ export function mountTalk(kit: Kit): TalkUi {
     );
   }
 
-  function thrown(t: TableView, from: string, to: string, item: Item): void {
-    const a = podOf(t, from);
-    const b = podOf(t, to);
-    if (!a || !b) return;
-    const p = centre(a);
-    const q = centre(b);
-    const mineHit = to === t.you.userId;
-    if (calm.matches) return splash(q, item, mineHit, 0);
-    const dist = Math.hypot(q.x - p.x, q.y - p.y);
-    const lift = Math.min(140, 50 + dist * 0.35);
-    const duration = Math.round(520 + dist * 0.9);
-    const steps = 10;
-    const frames: Keyframe[] = [];
-    for (let k = 0; k <= steps; k++) {
-      const s = k / steps;
-      const x = p.x + (q.x - p.x) * s;
-      const y = p.y + (q.y - p.y) * s - 4 * lift * s * (1 - s);
-      frames.push({ transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${Math.round(s * 540)}deg) scale(${(0.8 + 0.4 * Math.sin(Math.PI * s)).toFixed(2)})` });
-    }
-    const node = layer(`<span>${item.glyph}</span>`, 'missile', { x: 0, y: 0 });
-    node.style.transform = '';
-    kit.sounds.whoosh();
-    gone(node, node.animate(frames, { duration, easing: 'cubic-bezier(0.35, 0.1, 0.55, 1)', fill: 'both' }));
-    splash(q, item, mineHit, duration - 40);
-  }
-
-  function splash(at: Point, item: Item, mineHit: boolean, delay: number): void {
-    const node = layer(`<span>${item.glyph}</span>${'<i></i>'.repeat(10)}<b></b>`, `splash ${item.id}`, at);
-    node.style.setProperty('--a', item.splash[0]);
-    node.style.setProperty('--b', item.splash[1]);
-    const glyph = node.querySelector('span')!;
-    const stain = node.querySelector('b')!;
-    setTimeout(() => {
-      kit.sounds.splat();
-      if (mineHit) kit.buzz.felt('heavy');
-    }, delay);
-    glyph.animate(
-      [
-        { opacity: 0, transform: 'scale(1)' },
-        { opacity: 1, transform: 'scale(1.5, 0.7)', offset: 0.12 },
-        { opacity: 1, transform: 'scale(0.95, 1.08)', offset: 0.3 },
-        { opacity: 1, transform: 'scale(1)', offset: 0.7 },
-        { opacity: 0, transform: 'translateY(14px) scale(0.9)' },
-      ],
-      { duration: 1300, delay, easing: 'ease-out', fill: 'both' },
-    );
-    node.querySelectorAll('i').forEach((drop, k) => {
-      const angle = (k / 10) * Math.PI * 2 + Math.random() * 0.5;
-      const r = 26 + Math.random() * 18;
-      drop.animate(
-        [
-          { opacity: 1, transform: 'translate(0, 0) scale(1)' },
-          { opacity: 1, transform: `translate(${(Math.cos(angle) * r).toFixed(1)}px, ${(Math.sin(angle) * r).toFixed(1)}px) scale(0.9)`, offset: 0.55 },
-          { opacity: 0, transform: `translate(${(Math.cos(angle) * r * 1.15).toFixed(1)}px, ${(Math.sin(angle) * r + 16).toFixed(1)}px) scale(0.4)` },
-        ],
-        { duration: 640, delay, easing: 'cubic-bezier(0.2, 0.7, 0.4, 1)', fill: 'both' },
-      );
-    });
-    gone(node, stain.animate([{ opacity: 0 }, { opacity: 0.85, offset: 0.08 }, { opacity: 0.85, offset: 0.6 }, { opacity: 0 }], { duration: 2400, delay, fill: 'both' }));
-  }
-
   /* ---------- sending, inside the rate limit ---------- */
 
   function showWait(): void {
@@ -265,12 +208,37 @@ export function mountTalk(kit: Kit): TalkUi {
     if (!t) return;
     if (f.t === 'reaction') return reaction(t, f.from, f.emoji);
     const item = itemOf(f.item);
-    if (item) thrown(t, f.from, f.to, item);
+    const a = podOf(t, f.from);
+    const b = podOf(t, f.to);
+    // During a reveal keep the receipt in the chat corner, away from cards and equities.
+    if (item?.gift && a && b && kit.felt.classList.contains('showdown')) {
+      if (f.to === t.you.userId) {
+        const receipt = document.createElement('span');
+        receipt.className = 'gift-receipt';
+        receipt.setAttribute('role', 'status');
+        receipt.textContent = item.glyph + ' ' + item.name;
+        receipt.title = nameOf(t, f.from);
+        tray.querySelector('.gift-receipt')?.remove();
+        tray.append(receipt);
+        setTimeout(() => receipt.remove(), 3200);
+      }
+      return;
+    }
+    if (item && a && b) throws.play(f.from, f.to, a, b, item, f.at, f.to === t.you.userId, nameOf(t, f.from));
   }
 
   /* ---------- drawing ---------- */
 
   function sync(t: TableView | null): void {
+    if (!t || last?.id !== t.id || last.you.userId !== t.you.userId) {
+      throws.sync(new Set());
+      target = null;
+      repeat = null;
+    }
+    const seated = new Set(t?.seats.flatMap((s) => s ? [s.userId] : []));
+    throws.sync(seated);
+    if (!t || !canReact(t) || (target && !seated.has(target))) target = null;
+    if (!t || !canReact(t) || (repeat && !seated.has(repeat.to))) repeat = null;
     if (t && t !== last) {
       if (last?.id !== t.id) {
         lastRead = Number(kit.read(readKey(t.id)) ?? 0) || 0;
@@ -278,6 +246,7 @@ export function mountTalk(kit: Kit): TalkUi {
       last = t;
     }
     if (!t) {
+      last = null;
       tray.innerHTML = '';
       tray.dataset.html = '';
       return;
@@ -295,9 +264,10 @@ export function mountTalk(kit: Kit): TalkUi {
     }
   }
 
-  const head = (id: string, title: string, sub: string, extra = '') => `<i class="grab"></i>
-    <div class="shh"><div><b id="${id}">${title}</b><span>${sub}</span></div>${extra}
-      <button class="ib sm" type="button" data-do="close-sheet" aria-label="Закрыть"><svg><use href="#i-x" /></svg></button></div>`;
+  const head = (t: TableView, id: string, title: string, sub: string, extra = '') => `<i class="grab"></i>
+    <header><div class="shh"><div><b id="${id}">${title}</b><span>${sub}</span></div>${extra}
+      <button class="ib sm" type="button" data-do="close-sheet" aria-label="Закрыть"><svg><use href="#i-x" /></svg></button></div>
+      ${myTurn(t) ? '<button class="cta turn-back" type="button" data-do="close-sheet">Твой ход · К столу</button>' : ''}</header>`;
 
   function logHtml(t: TableView): string {
     if (!lines.length) return '<p class="note empty">Здесь пока тихо. Напиши первым или кинь фразу.</p>';
@@ -326,7 +296,7 @@ export function mountTalk(kit: Kit): TalkUi {
     const call = t.groupLink ? `<button class="cta sm plain call" type="button" data-do="t-call"><svg><use href="#i-phone" /></svg>Позвонить</button>` : '';
     const phrases = PHRASES.map(([id, text]) => `<button type="button" data-do="t-phrase" data-id="${id}">${text}</button>`).join('');
     return `<section class="sheet osheet tall ochat" role="dialog" aria-modal="true" aria-labelledby="chat-title">
-      ${head('chat-title', 'Чат стола', t.groupLink ? 'Можно созвониться в группе' : 'Видят все за столом и зрители', call)}
+      ${head(t, 'chat-title', 'Чат стола', t.groupLink ? 'Можно созвониться в группе' : 'Видят все за столом и зрители', call)}
       <div class="chatlog" data-chat-log>${logHtml(t)}</div>
       <div class="phrases strip">${phrases}</div>
       <div class="joinrow say">
@@ -339,29 +309,34 @@ export function mountTalk(kit: Kit): TalkUi {
 
   function pickerView(t: TableView): string {
     const seated = canReact(t);
-    const who = target ? t.seats.find((s) => s?.userId === target) : null;
+    const opponents = targets(t);
+    const who = opponents.find((s) => s.userId === target);
+    const again = opponents.find((s) => s.userId === repeat?.to);
     if (target && !who) target = null;
-    const items = ITEMS.map((i) => `<button type="button" class="item" data-do="t-throw" data-item="${i.id}" aria-label="${i.name}"><span>${i.glyph}</span><small>${i.name}</small></button>`).join('');
     if (who) {
+      const items = (list: readonly Item[]) => list.map((i) => `<button type="button" class="item" data-do="t-throw" data-user="${esc(who.userId)}" data-item="${i.id}" aria-label="${i.name}"><span>${i.glyph}</span><small>${i.name}</small></button>`).join('');
       return `<section class="sheet osheet otalk" role="dialog" aria-modal="true" aria-labelledby="talk-title">
-        ${head('talk-title', 'Что бросить?', `Цель — ${esc(who.name)}. Долетит до места и забрызгает`)}
-        <div class="items">${items}</div>
+        ${head(t, 'talk-title', 'Броски и подарки', `Кому · ${esc(who.name)}`)}
+        <div class="items">${items(ITEMS)}</div>
+        <p class="lbl">Подарить бесплатно</p>
+        <div class="items gifts">${items(GIFTS)}</div>
         <div class="arow"><button class="link" type="button" data-do="t-untarget">Реакции и фразы</button><button class="link" type="button" data-do="m-player" data-user="${esc(who.userId)}">Статистика</button></div>
         <p class="note slow" data-talk-wait aria-live="polite"></p>
       </section>`;
     }
     const emojis = EMOJIS.map((e) => `<button type="button" data-do="t-react" data-emoji="${e}" aria-label="Реакция ${e}">${e}</button>`).join('');
     const phrases = PHRASES.map(([id, text]) => `<button type="button" data-do="t-phrase" data-id="${id}">${text}</button>`).join('');
-    const people = targets(t)
+    const people = opponents
       .map((p) => `<button type="button" class="who" data-do="t-target" data-user="${esc(p.userId)}"><span class="ava sm">${avatar(p.userId, p.name, p.photo)}</span><small>${esc(p.name)}</small></button>`)
       .join('');
     const own = seated
       ? `<div class="sgroup"><p class="lbl">Эмоция над тобой</p><div class="emojis">${emojis}</div></div>`
       : '<p class="note">Эмоции и броски — у тех, кто сидит за столом. Фразы и чат доступны всем.</p>';
-    const thrower = seated && people ? `<div class="sgroup"><p class="lbl">Бросить в игрока</p><div class="people">${people}</div></div>` : '';
+    const thrower = seated && people ? `<div class="sgroup"><p class="lbl">Бросок или подарок</p><div class="people">${people}</div></div>` : '';
     return `<section class="sheet osheet otalk" role="dialog" aria-modal="true" aria-labelledby="talk-title">
-      ${head('talk-title', 'Реакции', 'Видят все за столом')}
+      ${head(t, 'talk-title', 'Реакции', 'Видят все за столом')}
       <div class="sbody">
+        ${again && repeat ? `<button type="button" class="throw-again" data-do="t-repeat" data-user="${esc(again.userId)}" data-item="${repeat.item.id}">${repeat.item.glyph} Повторить · ${repeat.item.name} → ${esc(again.name)}</button>` : ''}
         ${own}
         <div class="sgroup"><p class="lbl">Фраза</p><div class="phrases">${phrases}</div></div>
         ${thrower}
@@ -427,13 +402,22 @@ export function mountTalk(kit: Kit): TalkUi {
         kit.haptic.select();
         target = null;
         return kit.redraw();
-      case 't-throw':
-        if (target && talk({ t: 'throw', item: d.item!, to: target })) {
+      case 't-repeat':
+      case 't-throw': {
+        const to = d.user;
+        const item = itemOf(d.item ?? '');
+        if (kit.sheet() !== 'talk' || !item || !to || !targets(t).some((s) => s.userId === to)) return;
+        if (d.do === 't-repeat') {
+          if (target || repeat?.to !== to || repeat.item !== item) return;
+        } else if (target !== to) return;
+        if (talk({ t: 'throw', item: item.id, to })) {
+          repeat = { item, to };
           kit.haptic.tap('medium');
           target = null;
           kit.closeSheet();
         }
         return;
+      }
       case 't-send': {
         const text = draft.replace(/\s+/g, ' ').trim();
         if (!text) return;
@@ -471,6 +455,8 @@ export function mountTalk(kit: Kit): TalkUi {
     },
     reset() {
       last = null;
+      throws.sync(new Set());
+      repeat = null;
       lines = [];
       lastRead = 0;
       history = false;

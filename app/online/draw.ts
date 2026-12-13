@@ -29,7 +29,7 @@ export function card3(code: string | null, up: boolean, extra = ''): string {
 
 export function stack(amount: number, columns?: number): string {
   return stackOf(amount, columns)
-    .map((c) => `<span class="col">${`<i class="chip d${c.denom}"></i>`.repeat(c.count)}</span>`)
+    .map((c) => `<span class="col" aria-label="${c.count} × ${c.denom}">${`<i class="chip d${c.denom}"></i>`.repeat(c.count-1)}<i class="chip d${c.denom}" data-denom="${c.denom}"></i></span>`)
     .join('');
 }
 

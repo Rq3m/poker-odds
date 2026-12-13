@@ -19,3 +19,20 @@ describe('seat photo', () => {
     expect(seats()[3]!.photo).toBe('https://t.me/i/userpic/320/a.jpg');
   });
 });
+
+it('projects only public seat identities, antes and completed actions after a fold', () => {
+  const t = new Table(createTable({ id: 't', creatorId: 'c', creatorName: 'Host', smallBlind: 5, bigBlind: 10, now: 0 }), seeded(2));
+  for (const [seat, id] of ['c', 'a'].entries()) {
+    t.join(id, id);
+    t.sit(id, seat, 0);
+    t.issue('c', id, 100, 0);
+  }
+  t.start('c', 0);
+  const h = t.state.hand!;
+  t.act(h.players[h.toAct!]!.userId, 'fold', undefined, 1);
+  const last = viewFor(t.state, 'a', new Set()).lastHand!;
+  expect(last.replay).toEqual({ players: [{ seat: 0, userId: 'c', ante: 0 }, { seat: 1, userId: 'a', ante: 0 }], actions: h.log });
+  expect(last.replay!.actions.at(-1)?.action).toBe('fold');
+  expect(last.board).toEqual([]);
+  expect(last.shown).toEqual({});
+});

@@ -8,9 +8,9 @@ import { evaluateHand, VARIANTS, type Variant } from '../../src/engine/variants.
  * Each player's share of the pot with every hand face up: all ways to finish the board, ties split.
  * Exact; nine hands before the flop are about 280 000 boards.
  */
-export function showdownOdds(hands: readonly (readonly Card[])[], board: readonly Card[]): number[] {
+export function showdownOdds(hands: readonly (readonly Card[])[], board: readonly Card[], dead: readonly Card[] = []): number[] {
   const n = hands.length;
-  const used = new Set<Card>([...board, ...hands.flat()]);
+  const used = new Set<Card>([...board, ...hands.flat(), ...dead]);
   const left: Card[] = [];
   for (let c = 0; c < DECK_SIZE; c++) if (!used.has(c)) left.push(c);
   const need = 5 - board.length;
@@ -59,11 +59,11 @@ export function showdownOdds(hands: readonly (readonly Card[])[], board: readonl
  * The same for Omaha and short deck, by the variant's rules: every runout when there are at most
  * `limit` of them, else `limit` runouts drawn with a fixed seed, so the numbers do not jump.
  */
-export function variantOdds(variant: Variant, hands: readonly (readonly Card[])[], board: readonly Card[], limit = 20_000): number[] {
+export function variantOdds(variant: Variant, hands: readonly (readonly Card[])[], board: readonly Card[], limit = 20_000, dead: readonly Card[] = []): number[] {
   const n = hands.length;
   const need = 5 - board.length;
   if (need < 0 || n === 0) return hands.map(() => 0);
-  const used = new Set<Card>([...board, ...hands.flat()]);
+  const used = new Set<Card>([...board, ...hands.flat(), ...dead]);
   const left = VARIANTS[variant].deck.filter((c) => !used.has(c));
   const full = [...board];
   const won = new Float64Array(n);

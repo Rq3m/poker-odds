@@ -86,6 +86,13 @@ describe('reactions and thrown items', () => {
     for (const c of clients) expect(c.frames('reaction')).toEqual([{ t: 'reaction', from: 'a', emoji: '🔥', at: 5 }]);
   });
 
+  it.each(['slipper', 'confetti', 'duck', 'crown', 'crystal'])('broadcasts %s as an ordinary throw', (item) => {
+    const { h, clients } = table();
+    h.now = 12;
+    expect(h.send('a', { t: 'throw', item, to: 'c' })).toBeNull();
+    for (const c of clients) expect(c.frames('throw')).toEqual([{ t: 'throw', from: 'a', to: 'c', item, at: 12 }]);
+  });
+
   it('a seated player throws an item at another seated player', () => {
     const { h, clients } = table();
     h.now = 9;
@@ -98,4 +105,10 @@ describe('reactions and thrown items', () => {
     for (const c of clients) expect(c.frames('throw')).toEqual([{ t: 'throw', from: 'a', to: 'c', item: 'flower', at: 9 }]);
     expect(h.room.state.chat).toEqual([]);
   });
+});
+
+it('charges gifts to the same burst budget as throws', () => {
+  const { h } = table();
+  for (let i = 0; i < TALK_BURST; i++) expect(h.send('a', { t: 'throw', item: 'duck', to: 'c' })).toBeNull();
+  expect(h.send('a', { t: 'throw', item: 'egg', to: 'c' })).toBe('rate_limited');
 });
