@@ -3,7 +3,7 @@ import { avatar, cardParts, esc, stack } from './draw.ts';
 import { VARIANT_INFO, bombTag, holeCount, variantOf } from './modes.ts';
 import { MAX_SEATS, type TableView } from './protocol.ts';
 import { clockOf, rabbitCards, runLines, seatNote } from './rules.ts';
-import type { Payout, Step } from './scene.ts';
+import { runoutGap, type Payout, type Step } from './scene.ts';
 import { categoryName, chipsText, nameOf, resultLines, screenOrder, shownPots, signed, statusLine } from './state.ts';
 
 export interface FeltDeps {
@@ -51,9 +51,9 @@ const WIDE: [number, number, number, number][] = [
   [67, 10, 62, 29], [88, 24, 76, 36], [92, 59, 80, 56], [77, 84, 69, 66],
 ];
 
-const PACE = { deal: 460, dealGap: 115, chip: 480, collect: 560, board: 560, flip: 480, payout: 720, street: 1350, bomb: 1500 };
-/** The server waits only a few seconds after an all-in, so its runout is dealt a little quicker. */
-const RUNOUT = { board: 420, flip: 380 };
+const PACE = { deal: 460, dealGap: 115, chip: 480, collect: 560, board: 560, flip: 480, payout: 720, bomb: 1500 };
+/** Slower turn and river, with pauses fitted to the actual deadline. */
+const RUNOUT = { board: 650, flip: 620 };
 /** Two boards and two payouts have to fit in the same pause. */
 const TWICE = { board: 300, flip: 240, payout: 520 };
 const EASE = 'cubic-bezier(0.25, 0.8, 0.3, 1)';
@@ -193,10 +193,12 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     placeDealer();
   }
 
+  let buttonPoint: Point | null = null;
   function placeDealer(): void {
     const button = last?.hand?.button ?? -1;
     const at = order.indexOf(button);
     if (at < 0) {
+      buttonPoint = null;
       dealerEl.classList.remove('on');
       return;
     }
@@ -205,6 +207,9 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     const h = el.clientHeight;
     const x = ((sx + (bx - sx) * 0.42) / 100) * w + (sx <= 50 ? 18 : -18);
     const y = ((sy + (by - sy) * 0.42) / 100) * h;
+    // Use the destination, even while the button is sliding from its previous seat.
+    const origin = centre(el);
+    buttonPoint = { x: origin.x - w / 2 + x, y: origin.y - h / 2 + y };
     dealerEl.style.transition = dealerEl.classList.contains('on') ? '' : 'opacity 0.3s';
     dealerEl.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     dealerEl.classList.add('on');
@@ -221,6 +226,11 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     if (!shape) layout();
     const h = t.hand;
     const lastHand = t.lastHand;
+    if (stage && (h || lastHand?.id !== stage.handId)) {
+      stageTimers.forEach(clearTimeout);
+      stageTimers = [];
+      stage = null;
+    }
     const staged = stage && lastHand?.id === stage.handId ? stage : null;
     const result = h === null && lastHand !== null && !staged;
     const seatedMe = t.you.seat !== null;
@@ -257,6 +267,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
           (s.sittingOut || !s.online) && 'away',
           won && 'won',
           staged?.hands.has(seat) && 'inv',
+          (at === 4 || at === 5) && 'top-row',
           shownCards && 'shown',
         ]
           .filter(Boolean)
@@ -278,6 +289,9 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
       text(q('.note', node), note);
       const odds = staged?.odds?.get(staged.seen)?.[[...staged.hands.keys()].indexOf(seat)];
       const oddsEl = q('.odds', node);
+      const values = staged?.odds?.get(staged.seen);
+      oddsEl.classList.toggle('leader', odds !== undefined && !!values && odds === Math.max(...values));
+      oddsEl.style.setProperty('--chance', (odds ?? 0) * 100 + '%');
       text(oddsEl, staged?.hands.has(seat) ? (odds === undefined ? '··' : `${Math.round(odds * 100)}%`) : '');
       const delta = result ? (lastHand!.delta[s.userId] ?? 0) : 0;
       const deltaEl = q('.delta', node);
@@ -352,7 +366,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
             .join('')
         : '',
     );
-    text(statusEl, staged ? 'Все карты открыты' : statusLine(t, now, skew));
+    text(statusEl, staged ? 'ОЛЛ-ИН · доля при вскрытии' : statusLine(t, now, skew));
 
     el.classList.toggle('live', !!h);
     el.classList.toggle('allin', !!staged);
@@ -544,7 +558,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
               const delay = at + (round * n + k) * gap;
               const target = seat === mine ? deps.hole()[round] : seatNode(seat)?.querySelectorAll<HTMLElement>('.cw')[round];
               if (!target) return;
-              flyIn(target, deck, delay, PACE.deal, { rotate: tilt(round), scale: seat === mine ? 0.55 : 0.9 });
+              flyIn(target, buttonPoint ?? deck, delay, PACE.deal, { fade: true, rotate: tilt(round), scale: seat === mine ? 0.55 : 0.9 });
               after(delay, deps.sounds.deal);
             });
           }
@@ -692,6 +706,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     redraw();
     const cue = (ms: number, fn: () => void) => stageTimers.push(setTimeout(fn, ms));
     cue(at, () => {
+      if (calm.matches) return;
       deps.buzz('heavy');
       for (const seat of stage?.hands.keys() ?? []) pulse(q('.ava', seatNode(seat)!), 0);
     });
@@ -699,8 +714,10 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     for (let n = s.from; n < 5; n = n === 0 ? 3 : n + 1) streets.push([n, n === 0 ? 3 : n + 1]);
     const dealt = (from: number, next: number) => (next - from === 3 ? RUNOUT.board + 140 : RUNOUT.board + RUNOUT.flip);
     const dealing = streets.reduce((sum, [from, next]) => sum + dealt(from, next), 0);
-    const left = Math.min(6000, t.nextHandAt === null ? 6000 : t.nextHandAt + lastSkew - Date.now()) - at - PACE.payout - 700;
-    const gap = Math.max(250, Math.min(PACE.street, (left - dealing) / (streets.length + 1)));
+    const remaining = t.nextHandAt === null ? 10000 : t.nextHandAt + lastSkew - Date.now();
+    const pots = rest.find(s => s.kind === 'payout')?.pots.length ?? 1;
+    const gap = runoutGap(remaining, at + dealing, streets.length, PACE.payout + (pots - 1) * 260);
+    if (gap === null) return finishStage();
     let when = at + gap;
     for (const [from, next] of streets) {
       cue(when, () => {

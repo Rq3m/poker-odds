@@ -161,3 +161,9 @@ export function stepsBetween(prev: TableView | null, next: TableView): Step[] {
   if (!a && !b) return afterHand(prev, next);
   return [];
 }
+
+/** Leave room for payouts and the result. Skip staging on late packets. */
+export function runoutGap(remaining: number, animation: number, streets: number, payout: number): number | null {
+  const available = Math.min(9600, remaining) - animation - payout - 650;
+  return available < 250 * (streets + 1) ? null : Math.min(2000, available / (streets + 1));
+}

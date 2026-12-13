@@ -427,3 +427,11 @@ describe('table look', () => {
     expect(parseLook('{"felt":"pink","back":"navy","sound":"yes"}')).toEqual({ felt: 'emerald', back: 'navy', sound: true });
   });
 });
+
+it('reserves time for payouts even preflop and skips a late runout', async () => {
+  const { runoutGap } = await import('../app/online/scene.ts');
+  const gap = runoutGap(10000, 3830, 3, 720)!;
+  expect(gap).toBeGreaterThan(1000);
+  expect(3830 + gap * 4 + 720).toBeLessThan(10000);
+  expect(runoutGap(2400, 1770, 1, 720)).toBeNull();
+});
