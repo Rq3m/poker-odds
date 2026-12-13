@@ -1,6 +1,11 @@
 interface TelegramWebApp {
   ready(): void;
   expand(): void;
+  isFullscreen?: boolean;
+  requestFullscreen?: () => void;
+  exitFullscreen?: () => void;
+  safeAreaInset?: { top: number };
+  contentSafeAreaInset?: { top: number };
   colorScheme: 'light' | 'dark';
   platform: string;
   initData?: string;
@@ -9,7 +14,7 @@ interface TelegramWebApp {
   disableVerticalSwipes?: () => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
-  onEvent?: (event: 'themeChanged' | 'activated' | 'deactivated', handler: () => void) => void;
+  onEvent?: (event: 'fullscreenChanged' | 'fullscreenFailed' | 'contentSafeAreaChanged' | 'safeAreaChanged' | 'themeChanged' | 'activated' | 'deactivated', handler: () => void) => void;
   openTelegramLink?: (url: string) => void;
   BackButton?: {
     show(): void;

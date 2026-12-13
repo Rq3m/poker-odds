@@ -87,7 +87,14 @@ export function mountTalk(kit: Kit): TalkUi {
     if (last) kit.write(readKey(last.id), String(id));
   }
 
-  const chatOpen = () => kit.sheet() === 'chat';
+  const panel = kit.root.querySelector<HTMLElement>('.side-chat');
+  const desktop = matchMedia('(min-width: 900px) and (min-height: 600px) and (orientation: landscape)');
+  desktop.addEventListener('change', () => {
+    if (desktop.matches && kit.sheet() === 'chat') return kit.closeSheet();
+    kit.redraw();
+  });
+  const pinned = () => !!panel && desktop.matches && kit.sheet() !== 'chat';
+  const chatOpen = () => kit.sheet() === 'chat' || (pinned() && !kit.root.hidden && !kit.sheet());
 
   /* ---------- effects ---------- */
 
@@ -194,12 +201,12 @@ export function mountTalk(kit: Kit): TalkUi {
       history = false;
       const fresh = f.lines.filter((l) => l.id > lastId(lines));
       lines = mergeLines(lines, f.lines);
-      if (chatOpen()) {
+      if (kit.sheet() === 'chat') {
         markRead();
         patchLog();
       }
       if (!old && t) {
-        for (const l of fresh) bubble(t, l);
+        if (!pinned()) for (const l of fresh) bubble(t, l);
         if (fresh.some((l) => l.userId !== t.you.userId)) kit.sounds.blip();
       }
       if (t) sync(t);
@@ -244,6 +251,16 @@ export function mountTalk(kit: Kit): TalkUi {
         lastRead = Number(kit.read(readKey(t.id)) ?? 0) || 0;
       }
       last = t;
+    }
+    if (panel) {
+      panel.hidden = !t || !pinned();
+      if (panel.hidden) panel.replaceChildren();
+      else if (t) {
+        if (chatOpen()) markRead();
+        if (!panel.firstChild) panel.innerHTML = `<b>Чат стола</b>${chatBody(t)}`;
+        else if (panel.dataset.last !== String(lastId(lines))) patchLog();
+        panel.dataset.last = String(lastId(lines));
+      }
     }
     if (!t) {
       last = null;
@@ -294,17 +311,21 @@ export function mountTalk(kit: Kit): TalkUi {
   function chatView(t: TableView): string {
     markRead();
     const call = t.groupLink ? `<button class="cta sm plain call" type="button" data-do="t-call"><svg><use href="#i-phone" /></svg>Позвонить</button>` : '';
-    const phrases = PHRASES.map(([id, text]) => `<button type="button" data-do="t-phrase" data-id="${id}">${text}</button>`).join('');
     return `<section class="sheet osheet tall ochat" role="dialog" aria-modal="true" aria-labelledby="chat-title">
       ${head(t, 'chat-title', 'Чат стола', t.groupLink ? 'Можно созвониться в группе' : 'Видят все за столом и зрители', call)}
-      <div class="chatlog" data-chat-log>${logHtml(t)}</div>
+      ${chatBody(t)}
+    </section>`;
+  }
+
+  function chatBody(t: TableView): string {
+    const phrases = PHRASES.map(([id, text]) => `<button type="button" data-do="t-phrase" data-id="${id}">${text}</button>`).join('');
+    return `<div class="chatlog" data-chat-log>${logHtml(t)}</div>
       <div class="phrases strip">${phrases}</div>
       <div class="joinrow say">
         <label class="fld"><input data-talk-draft maxlength="${CHAT_MAX}" autocomplete="off" enterkeyhint="send" placeholder="Сообщение" value="${esc(draft)}" /></label>
         <button class="cta" type="button" data-do="t-send" aria-label="Отправить">Отправить</button>
       </div>
-      <p class="note slow" data-talk-wait aria-live="polite"></p>
-    </section>`;
+      <p class="note slow" data-talk-wait aria-live="polite"></p>`;
   }
 
   function pickerView(t: TableView): string {
@@ -366,6 +387,7 @@ export function mountTalk(kit: Kit): TalkUi {
     switch (d.do) {
       case 't-chat':
         kit.haptic.select();
+        if (pinned()) return panel!.querySelector<HTMLInputElement>('[data-talk-draft]')?.focus();
         kit.openSheet('chat');
         markRead();
         return sync(t);
@@ -455,6 +477,7 @@ export function mountTalk(kit: Kit): TalkUi {
     },
     reset() {
       last = null;
+      panel?.replaceChildren();
       throws.sync(new Set());
       repeat = null;
       lines = [];
