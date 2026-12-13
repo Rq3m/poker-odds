@@ -2943,3 +2943,24 @@
   .online .inv .odds.leader { animation:odds-glow 1.4s ease-in-out infinite alternate; }
   @keyframes odds-glow { to { box-shadow:0 0 20px #ffc14a99; } }
 }
+
+.online .winning .pc { outline:2px solid #ffdc81; box-shadow:0 0 11px #ffbb4599; }
+.online .rare { position:absolute; bottom:calc(100% + 6px); color:#ffe19b; font:800 13px/1.3 var(--ff-b); letter-spacing:.09em; pointer-events:none; text-shadow:0 2px 6px #000; }
+.online [data-effect="straight-flush"] .pc { outline-color:#79f1ec; }
+.online .rare[data-effect="straight-flush"] { color:#91fff2; }
+.online [data-effect="royal"] .pc { background:linear-gradient(125deg,#fffdfa 30%,#ffe39a 50%,#fffdfa 70%); background-size:300% 100%; }
+@media (prefers-reduced-motion:no-preference) {
+  .online [data-effect="quads"] .pc { animation:quad-stamp .58s ease-out 2; }
+  .online [data-effect="straight-flush"] .pc { animation:flush-wave .85s ease-in-out 2; }
+  .online .slot:nth-child(2) .winning { --wave:.09s; }
+  .online .slot:nth-child(3) .winning { --wave:.18s; }
+  .online .slot:nth-child(4) .winning { --wave:.27s; }
+  .online .slot:nth-child(5) .winning { --wave:.36s; }
+  .online .slot [data-effect="straight-flush"] .pc { animation-delay:var(--wave,0s); }
+  .online [data-effect="royal"] .pc { animation:royal-gilt 1.65s ease-in-out 2; }
+  .online .rare[data-effect="royal"] { animation:crown-rise .9s ease-out; }
+  @keyframes quad-stamp { 35% { scale:1.09; box-shadow:0 0 0 6px #f6a84977; } }
+  @keyframes flush-wave { 50% { translate:0 -6px; box-shadow:0 0 18px #76fff5; } }
+  @keyframes royal-gilt { 50% { background-position:100% 0; box-shadow:0 0 20px #ffc342; } }
+  @keyframes crown-rise { from { translate:0 10px; opacity:0; } }
+}

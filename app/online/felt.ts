@@ -1,3 +1,4 @@
+import { winningFives } from './winners.ts';
 import type { Sounds } from './sound.ts';
 import { avatar, cardParts, esc, stack } from './draw.ts';
 import { VARIANT_INFO, bombTag, holeCount, variantOf } from './modes.ts';
@@ -115,6 +116,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     <div class="oval" aria-hidden="true"><i class="inlay"></i><b class="brand"></b></div>
     <div class="dim" aria-hidden="true"></div>
     <div class="mid">
+      <b class="rare"></b>
       <p class="btag"></p>
       <div class="pot"><span class="stack"></span><span class="potnum"></span></div>
       <div class="board" data-run="1">${'<span class="slot"><span class="c3"><span class="pc blank"></span><i class="cb"></i></span></span>'.repeat(5)}</div>
@@ -233,6 +235,12 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     }
     const staged = stage && lastHand?.id === stage.handId ? stage : null;
     const result = h === null && lastHand !== null && !staged;
+    const fives = result ? winningFives(lastHand!, variantOf(t)) : [];
+    const mark = (node: HTMLElement, code: string | null, owner?: string, run?: number) => {
+      const five = code && fives.find(f => (owner === undefined || owner === f.userId) && (run === undefined || f.run === run) && f.cards.includes(code));
+      node.classList.toggle('winning', !!five);
+      node.dataset.effect = five ? five.effect : '';
+    };
     const seatedMe = t.you.seat !== null;
     const cards = holeCount(t);
     el.dataset.variant = variantOf(t);
@@ -281,7 +289,10 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
       }
       const holding = !me && ((!!h && s.inHand && !s.folded) || !!shownCards);
       show(hold, holding);
-      hold.querySelectorAll<HTMLElement>('.c3').forEach((c3, k) => setCard(c3, shownCards?.[k] ?? null, !!shownCards));
+      hold.querySelectorAll<HTMLElement>('.c3').forEach((c3, k) => {
+        setCard(c3, shownCards?.[k] ?? null, !!shownCards);
+        mark(c3, shownCards?.[k] ?? null, s.userId);
+      });
       text(q('.nm', node), s.name);
       text(q('.ck', node), (s.allIn && h) || staged?.hands.has(seat) ? 'олл-ин' : chipsText(s.chips));
       const shown = result ? lastHand!.shown[s.userId] : undefined;
@@ -318,7 +329,9 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
         const code = cards[i] ?? ghost?.[i - cards.length] ?? null;
         slot.classList.toggle('on', !!code);
         slot.classList.toggle('rabbit', !!code && i >= cards.length);
-        setCard(slot.firstElementChild as HTMLElement, code, true);
+        const c3 = slot.firstElementChild as HTMLElement;
+        setCard(c3, code, true);
+        mark(c3, code, undefined, row === slots ? 0 : 1);
       });
     lay(slots, runs ? runs[0]!.board : board, rabbit);
     lay(slots2, runs?.[1]?.board ?? [], null);
@@ -366,6 +379,11 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
             .join('')
         : '',
     );
+    const rare = fives.find(f => f.effect);
+    const names = { quads: '◆ ◆ ◆ ◆   КАРЕ', 'straight-flush': '✦ СТРИТ-ФЛЕШ ✦', royal: '♛ РОЯЛ-ФЛЕШ ♛' };
+    const banner = q('.rare');
+    banner.dataset.effect = rare?.effect ?? '';
+    text(banner, rare?.effect ? names[rare.effect] : '');
     text(statusEl, staged ? 'ОЛЛ-ИН · доля при вскрытии' : statusLine(t, now, skew));
 
     el.classList.toggle('live', !!h);

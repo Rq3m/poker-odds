@@ -1,3 +1,4 @@
+import { winningFives } from './winners.ts';
 import { replayBody } from './replay.ts';
 import { fromCode } from '../../src/engine/cards.ts';
 import type { Query } from '../../src/engine/parser.ts';
@@ -712,7 +713,14 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       const hole = t.you.hole ?? shown?.cards ?? null;
       const up = !!hole && holeUp(t);
       fitHole(holeCount(t));
-      holeCards.forEach((cw, k) => setCard(cw.firstElementChild as HTMLElement, hole?.[k] ?? null, up));
+      const mine = shown && !stage ? winningFives(t.lastHand!, variantOf(t)).filter(f => f.userId === t.you.userId) : [];
+      holeCards.forEach((cw, k) => {
+        const c3 = cw.firstElementChild as HTMLElement;
+        setCard(c3, hole?.[k] ?? null, up);
+        const five = mine.find(f => f.cards.includes(hole?.[k] ?? ''));
+        c3.classList.toggle('winning', !!five);
+        c3.dataset.effect = five?.effect ?? '';
+      });
       holeEl.classList.toggle('none', !hole);
       holeEl.classList.toggle('dim', !!t.hand && me.folded);
       holeEl.disabled = !t.you.hole || !!stage;

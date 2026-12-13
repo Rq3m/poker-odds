@@ -1,3 +1,4 @@
+import { winningFives } from './winners.ts';
 import { esc, face } from './draw.ts';
 import type { LastHandView, TableView } from './protocol.ts';
 import { nameOf } from './state.ts';
@@ -51,8 +52,10 @@ export function replayBody(t: TableView, index: number): string {
   const end = frames.length - 1;
   const cards = (codes: string[]) => codes.map(c => face(c)).join('');
   const player = (id: string) => esc(nameOf(t, id));
-  const result = (last.runs ?? [last]).map(r => `<div class="rp-cards">${cards(r.board)}</div>
-    ${r.pots.map(p => `<p>${p.winners.map(player).join(' + ')} · банк ${p.amount}</p>`).join('')}`).join('');
+  const fives = f.final ? winningFives(last, t.variant ?? 'holdem') : [];
+  const result = (last.runs ?? [last]).map((r, run) => `<div class="rp-cards">${cards(r.board)}</div>
+    ${r.pots.map(p => `<p>${p.winners.map(player).join(' + ')} · банк ${p.amount}</p>`).join('')}
+    ${fives.filter(five => five.run === run).map(five => `<small>Пятёрка · ${player(five.userId)}</small><div class="rp-cards">${cards(five.cards)}</div>`).join('')}`).join('');
   return `<div class="sbody rp">
     <div class="slide"><button class="ib sm" data-do="seek" data-step="${index-1}" aria-label="Назад" ${index ? '' : 'disabled'}>‹</button>
     <input type="range" min="0" max="${end}" value="${index}" data-seek aria-label="Шаг повтора">
