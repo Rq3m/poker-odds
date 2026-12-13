@@ -307,6 +307,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   });
   const shown = () => (notice ? null : tour.display(os?.table ?? null));
   const memory = mountMemory({
+    read: host.read,
+    write: host.write,
     root,
     server: env.server,
     auth: () => (env.initData ? `tma ${headerSafe(env.initData)}` : null),

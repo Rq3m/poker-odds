@@ -818,3 +818,7 @@
     animation: none;
   }
 }
+
+.online .personal { padding:14px; background:#ffffff06; border:1px solid var(--o-hair); border-radius:16px; }
+.online .personal b, .online .personal strong { color:var(--gold); font:750 14px/1.35 var(--ff-b); }
+.online .personal p { margin:4px 0 12px; color:var(--o-mute); font:500 12px/1.45 var(--ff-b); }

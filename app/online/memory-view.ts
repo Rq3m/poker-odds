@@ -1,3 +1,4 @@
+import { localProfile } from './profile.ts';
 import { avatar, esc, face } from './draw.ts';
 import {
   EMBLEM,
@@ -40,6 +41,8 @@ export type MemorySheet = 'rating' | 'awards' | 'player' | 'hands';
 export const isMemorySheet = (s: string | null): s is MemorySheet => s === 'rating' || s === 'awards' || s === 'player' || s === 'hands';
 
 export interface MemoryDeps {
+  read(key: string): string | null;
+  write(key: string, value: string): void;
   root: HTMLElement;
   server: string | null;
   /** The Authorization header value, null outside Telegram. */
@@ -97,6 +100,7 @@ const netClass = (n: number) => (n > 0 ? 'up' : n < 0 ? 'down' : '');
 const tg = () => window.Telegram?.WebApp;
 
 export function mountMemory(d: MemoryDeps): Memory {
+  const profile = localProfile(d);
   let tables: Load<MyTable[]> = idle();
   let rating: Load<Rating> = idle();
   let mine: Load<Awards> = idle();
@@ -569,8 +573,9 @@ export function mountMemory(d: MemoryDeps): Memory {
       })
       .join('');
     return `<section class="sheet osheet tall msheet" role="dialog" aria-modal="true" aria-labelledby="hands-title">
-      ${head('hands-title', 'Поделиться раздачей', 'Последние раздачи за этим столом')}
+      ${head('hands-title', 'Раздачи и профиль', 'Последние раздачи за этим столом')}
       <div class="sbody">
+        ${profile.view(t?.variant === 'omaha')}
         ${rows ? `<ul class="mhands">${rows}</ul>` : '<p class="note mempty">Когда раздача закончится, её можно будет отправить в чат.</p>'}
         <p class="note">В текст попадают только показанные карты. Ты сам выбираешь, в какой чат отправить.</p>
       </div>
@@ -748,6 +753,7 @@ export function mountMemory(d: MemoryDeps): Memory {
       return from;
     },
     state(t) {
+      profile.observe(t);
       const me = t.you.userId;
       if (tableId !== t.id) {
         tableId = t.id;
@@ -763,7 +769,7 @@ export function mountMemory(d: MemoryDeps): Memory {
       awardTimer = setTimeout(() => void checkAwards(me), first ? 0 : AWARD_DELAY_MS);
     },
     tiles: () => `
-      <button type="button" data-do="m-hands">${ICON.share}Раздачи</button>
+      <button type="button" data-do="m-hands">${ICON.share}Раздачи и профиль</button>
       <button type="button" data-do="m-rating">${ICON.cup}Рейтинг</button>
       <button type="button" data-do="m-awards">${ICON.medal}Ачивки</button>`,
     shareButton(t) {
