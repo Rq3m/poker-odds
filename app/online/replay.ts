@@ -64,6 +64,6 @@ export function replayBody(t: TableView, index: number): string {
     ${f.final ? result : `<div class="rp-cards">${cards(f.board)}</div>`}
     ${(last.replay?.players ?? Object.keys(last.delta).map(userId => ({ userId, seat: -1 }))).map(({ seat, userId }) =>
       `<div class="rp-player">${seat < 0 ? '' : seat+1 + ' · '}${player(userId)}
-      ${f.final ? `<span>${cards(last.shown[userId]?.cards ?? [])}</span> ${last.delta[userId] ?? ''}` : ''}</div>`).join('')}
+      ${f.final ? `<span>${cards(last.shown[userId]?.cards ?? [])}</span><b>${last.delta[userId] ?? ''}</b>` : ''}</div>`).join('')}
   </div>`;
 }

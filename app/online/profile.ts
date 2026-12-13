@@ -84,7 +84,7 @@ export function localProfile(store: { read(key: string): string | null; write(ke
         <p>Выигран хотя бы один банк или его доля.</p>
         <b>Агрессивность · ${ratio(aggressive, moves)}</b>
         <p>Ставки и повышения среди всех моих решений, включая чек, колл и пас. Без автоходов и обязательных ставок.</p>
-        <b>Любимые руки · ${rows.filter(s => s.start).length} входов</b>
+        <b>Любимые руки · входов — ${rows.filter(s => s.start).length}</b>
         <p>Чаще всего добровольно вкладывал фишки до флопа. Один вход на раздачу. ${omaha ? 'По рангам без мастей.' : 's — одной масти, o — разных.'}</p>
         <strong>${top.map(([hand,n]) => esc(hand) + ' × ' + n).join(' · ') || 'Пока нет добровольных входов'}</strong>`}
       </section>`;

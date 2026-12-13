@@ -236,6 +236,8 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     const staged = stage && lastHand?.id === stage.handId ? stage : null;
     const result = h === null && lastHand !== null && !staged;
     const fives = result ? winningFives(lastHand!, variantOf(t)) : [];
+    const handName = (id: string, category: number) =>
+      fives.some(f => f.userId === id && f.run === 0 && f.effect === 'royal') ? 'роял-флеш' : categoryName(category);
     const mark = (node: HTMLElement, code: string | null, owner?: string, run?: number) => {
       const five = code && fives.find(f => (owner === undefined || owner === f.userId) && (run === undefined || f.run === run) && f.cards.includes(code));
       node.classList.toggle('winning', !!five);
@@ -291,12 +293,12 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
       show(hold, holding);
       hold.querySelectorAll<HTMLElement>('.c3').forEach((c3, k) => {
         setCard(c3, shownCards?.[k] ?? null, !!shownCards);
-        mark(c3, shownCards?.[k] ?? null, s.userId);
+        mark(c3, holding ? shownCards?.[k] ?? null : null, s.userId);
       });
       text(q('.nm', node), s.name);
       text(q('.ck', node), (s.allIn && h) || staged?.hands.has(seat) ? 'олл-ин' : chipsText(s.chips));
       const shown = result ? lastHand!.shown[s.userId] : undefined;
-      const note = shown && shown.category !== null ? categoryName(shown.category) : s.inHand && s.folded && h ? 'пас' : seatNote(t, seat);
+      const note = shown && shown.category !== null ? handName(s.userId, shown.category) : s.inHand && s.folded && h ? 'пас' : seatNote(t, seat);
       text(q('.note', node), note);
       const odds = staged?.odds?.get(staged.seen)?.[[...staged.hands.keys()].indexOf(seat)];
       const oddsEl = q('.odds', node);
@@ -373,7 +375,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
               const who = r.winners.map((id) => esc(id === t.you.userId ? 'Ты' : nameOf(t, id)));
               const names = who.length > 1 ? `${who.slice(0, -1).join(', ')} и ${who.at(-1)}` : who[0];
               const verb = who.length > 1 ? 'делят' : who[0] === 'Ты' ? 'забираешь' : 'забирает';
-              const what = r.category !== null ? ` · ${categoryName(r.category)}` : '';
+              const what = r.category !== null ? ` · ${handName(r.winners[0]!, r.category)}` : '';
               return `<li${r.main ? '' : ' class="side"'}><b>${names}</b> ${verb} ${r.main ? '' : 'побочный '}${chipsText(r.amount)}${what}</li>`;
             })
             .join('')
@@ -386,6 +388,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
     text(banner, rare?.effect ? names[rare.effect] : '');
     text(statusEl, staged ? 'ОЛЛ-ИН · доля при вскрытии' : statusLine(t, now, skew));
 
+    el.classList.toggle('showdown', !!staged || (result && !!Object.keys(lastHand!.shown).length));
     el.classList.toggle('live', !!h);
     el.classList.toggle('allin', !!staged);
     deps.root.classList.toggle('allin', !!staged);

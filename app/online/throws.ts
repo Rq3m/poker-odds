@@ -67,7 +67,7 @@ export function tableThrows(kit: Kit, calm: MediaQueryList) {
       if (item.gift) {
         node.classList.add('present');
         const label = document.createElement('small');
-        label.textContent = item.name + ' · от ' + sender;
+        label.textContent = sender + ' · ' + item.name;
         node.append(label);
         node.removeAttribute('aria-hidden');
         node.setAttribute('role', 'status');
@@ -103,7 +103,7 @@ export function tableThrows(kit: Kit, calm: MediaQueryList) {
       return { x: r.left + r.width / 2 - rect.left, y: r.top + r.height / 2 - rect.top };
     };
     const { frames, duration } = flight(centre(a), centre(b), rect.width, rect.height);
-    node.className = 'missile';
+    node.className = item.gift ? 'missile gift-flight' : 'missile';
     node.innerHTML = `<span>${item.glyph}</span>`;
     kit.felt.append(node);
     kit.sounds.whoosh();

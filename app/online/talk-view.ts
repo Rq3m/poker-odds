@@ -210,6 +210,20 @@ export function mountTalk(kit: Kit): TalkUi {
     const item = itemOf(f.item);
     const a = podOf(t, f.from);
     const b = podOf(t, f.to);
+    // During a reveal keep the receipt in the chat corner, away from cards and equities.
+    if (item?.gift && a && b && kit.felt.classList.contains('showdown')) {
+      if (f.to === t.you.userId) {
+        const receipt = document.createElement('span');
+        receipt.className = 'gift-receipt';
+        receipt.setAttribute('role', 'status');
+        receipt.textContent = item.glyph + ' ' + item.name;
+        receipt.title = nameOf(t, f.from);
+        tray.querySelector('.gift-receipt')?.remove();
+        tray.append(receipt);
+        setTimeout(() => receipt.remove(), 3200);
+      }
+      return;
+    }
     if (item && a && b) throws.play(f.from, f.to, a, b, item, f.at, f.to === t.you.userId, nameOf(t, f.from));
   }
 

@@ -792,9 +792,9 @@
   border: 1px solid rgb(226 189 114 / 0.2);
 }
 
-.online .dim {
+.online .felt > .dim {
   position: absolute;
-  inset: -40px -20px;
+  inset: 0 -20px;
   z-index: 4;
   background: radial-gradient(60% 50% at 50% 50%, rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.72));
   opacity: 0;
@@ -802,7 +802,7 @@
   transition: opacity 0.5s;
 }
 
-.online .felt.allin .dim {
+.online .felt.allin > .dim {
   opacity: 1;
 }
 
@@ -2916,7 +2916,8 @@
 .online .rp-cards { min-height:58px; justify-content:center; }
 .online .rp .pc { width:40px; height:56px; font-size:17px; }
 .online .rp-player { border-top:1px solid #ffffff18; padding:6px; overflow-wrap:anywhere; }
-.online .rp-player span { margin-left:auto; }
+.online .rp-player span { display:flex; flex:none; margin-left:auto; }
+.online .rp-player b { white-space:nowrap; }
 .online .rp-player .pc { --cw:24px; width:24px; height:34px; }
 
 .online .raise .presets { gap:3px; }
@@ -2983,3 +2984,10 @@
 .online [data-frame='ice'], .online[data-frame='ice'] :is(.seat.me .ava,.whoami .face) {
   outline:2px solid #90e7ff; outline-offset:2px; filter:drop-shadow(0 0 5px #55beffad);
 }
+
+.online .chip[data-denom] { z-index:1; }
+.online .mid :is(.wins,.status) { max-width:calc(100% - 62px); overflow-wrap:anywhere; }
+.online .mid .pot:not(.on) { display:none; }
+.online .mid:has(.rare:not(:empty)) .rare { bottom:calc(100% + 13px); }
+.online .seat.shown.top-row { margin-top:12px; }
+.online .seat.inv.top-row { margin-top:14px; }
