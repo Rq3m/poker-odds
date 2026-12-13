@@ -65,6 +65,10 @@ export interface Issued {
 }
 
 export interface LastHand extends HandResult {
+  replay?: {
+    players: { seat: number; userId: string; ante: number }[];
+    actions: HandState['log'];
+  };
   id: number;
   board: Card[];
   delta: Record<string, number>;
@@ -734,6 +738,10 @@ export class Table {
       delta[p.userId] = p.stack - p.start;
     }
     s.lastHand = {
+      replay: {
+        players: h.players.map(({ seat, userId, start }) => ({ seat, userId, ante: Math.min(start, h.ante) })),
+        actions: h.log.map(({ seat, street, action, to, auto }) => ({ seat, street, action, to, ...(auto && { auto }) })),
+      },
       id: h.id,
       board: h.board,
       delta,

@@ -70,6 +70,10 @@ export interface PotView {
 }
 
 export interface LastHandView {
+  replay?: {
+    players: { seat: number; userId: string; ante: number }[];
+    actions: LoggedAction[];
+  };
   id: number;
   board: string[];
   byFold: boolean;

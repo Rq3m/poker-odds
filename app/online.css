@@ -2898,3 +2898,11 @@
     font-size: 40px;
   }
 }
+
+.online .rp { display:grid; gap:10px; overflow:auto; }
+.online .rp-cards, .online .rp-player, .online .rp-player span { display:flex; gap:4px; align-items:center; }
+.online .rp-cards { min-height:58px; justify-content:center; }
+.online .rp .pc { width:40px; height:56px; font-size:17px; }
+.online .rp-player { border-top:1px solid #ffffff18; padding:6px; overflow-wrap:anywhere; }
+.online .rp-player span { margin-left:auto; }
+.online .rp-player .pc { --cw:24px; width:24px; height:34px; }

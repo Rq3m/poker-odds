@@ -1,3 +1,4 @@
+import { replayBody } from './replay.ts';
 import { fromCode } from '../../src/engine/cards.ts';
 import type { Query } from '../../src/engine/parser.ts';
 import { DEFAULT_STYLE } from '../../src/engine/ranges.ts';
@@ -85,7 +86,7 @@ export interface OnlineApi {
 }
 
 type Notice = 'noServer' | 'noTelegram' | 'offline' | 'notFound' | 'unauthorized' | 'kicked';
-type Sheet = 'invite' | 'table' | 'look' | 'ranks' | 'evening' | 'chat' | 'talk' | MemorySheet;
+type Sheet = 'replay' | 'invite' | 'table' | 'look' | 'ranks' | 'evening' | 'chat' | 'talk' | MemorySheet;
 
 const LAST_KEY = 'poker-online:last-table';
 const EVENING_KEY = 'poker-online:evening';
@@ -187,6 +188,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   let seen: TableView | null = null;
   let sheet: Sheet | null = null;
   let raising = false;
+  let replayId = 0;
+  let replayStep = 0;
   let raiseTo = 0;
   let issueFor: string | null = null;
   let busy = false;
@@ -490,6 +493,10 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   }
 
   function onState(t: TableView): void {
+    if (sheet === 'replay' && (myTurn(t) || !t.lastHand || t.lastHand.id !== replayId)) {
+      sheet = null;
+      host.changed();
+    }
     memory.state(t);
     rules.state(t);
     if (setup) {
@@ -580,6 +587,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       return;
     }
     const views: Record<Exclude<Sheet, MemorySheet>, () => string> = {
+      replay: () => `<section class="sheet osheet" role="dialog" aria-modal="true">
+        ${sheetHead('replay-title', 'Повтор №' + replayId, 'Только открытые карты')}
+        ${replayBody(t!, replayStep)}</section>`,
       invite: () => inviteView(t!),
       table: () => tableSheetView(t!),
       chat: () => talk.chatView(t!),
@@ -593,6 +603,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     sheetEl.classList.toggle('still', still);
     sheetShown = sheet;
     paint(sheetEl, `<div class="scrim" data-do="close-sheet"></div>${body}`, !still);
+    const seek = sheetEl.querySelector<HTMLInputElement>('[data-seek]');
+    if (seek) seek.value = String(replayStep);
   }
 
   function barView(t: TableView | null): string {
@@ -914,6 +926,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           <button type="button" data-do="ranks"><svg><use href="#i-ranks" /></svg>Комбинации</button>
           <button type="button" data-do="evening"><svg><use href="#i-hist" /></svg>Итоги вечера</button>
           <button type="button" data-do="look"><svg><use href="#i-felt" /></svg>Вид стола</button>
+          ${t.lastHand && !myTurn(t) && !felt.stage() ? '<button type="button" data-do="replay"><svg><use href="#i-hist" /></svg>Повтор №' + t.lastHand.id + '</button>' : ''}
           ${memory.tiles()}
         </div>
         ${game}
@@ -1178,6 +1191,14 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       case 'rejoin':
         host.haptic.tap();
         return void join(d.id!);
+      case 'replay':
+        if (!t?.lastHand || myTurn(t) || felt.stage()) return;
+        replayId = t.lastHand.id;
+        replayStep = 0;
+        return openSheet('replay');
+      case 'seek':
+        replayStep = Number(d.step);
+        return render();
       case 'invite':
       case 'menu':
       case 'look':
@@ -1307,6 +1328,10 @@ export function mountOnline(host: OnlineHost): OnlineApi {
 
   root.addEventListener('input', (event) => {
     const el = event.target as HTMLInputElement;
+    if (el.dataset.seek !== undefined) {
+      replayStep = Number(el.value);
+      return render();
+    }
     if (el.dataset.raise !== undefined) {
       const o = os?.table && raiseOptions(os.table);
       if (o) setRaise(Number(el.value), o);
