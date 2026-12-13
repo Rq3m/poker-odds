@@ -115,7 +115,8 @@ describe('chips', () => {
     expect(html.match(/chip d100/g)).toHaveLength(1);
     expect(html.match(/chip d25/g)).toHaveLength(1);
     expect(html.match(/chip d5/g)).toHaveLength(1);
-    expect(stack(20)).toBe(`<span class="col">${'<i class="chip d5"></i>'.repeat(4)}</span>`);
+    expect(stack(20).match(/chip d5/g)).toHaveLength(4);
+    expect(stack(20).match(/data-denom="5"/g)).toHaveLength(1);
   });
 
   it('splits a pot the way the server pays it', () => {
