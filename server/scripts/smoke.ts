@@ -1,9 +1,32 @@
-const base = process.env.SERVER_URL ?? 'http://localhost:8787';
+import { createHmac } from 'node:crypto';
 
+const fixture = './local-worker.mjs';
+const { worker, origin, token } = await import(fixture);
+function signed(n: string) {
+  const auth_date = String(Math.floor(Date.now() / 1000));
+  const user = JSON.stringify({ id: Number(n), first_name: 'Profile' + n });
+  const key = createHmac('sha256', 'WebAppData').update(token).digest();
+  const hash = createHmac('sha256', key).update(`auth_date=${auth_date}\nuser=${user}`).digest('hex');
+  return new URLSearchParams({ auth_date, user, hash }).toString();
+}
+const asUser = (n: string) => ({ Authorization: 'tma ' + signed(n), 'Content-Type': 'application/json', Origin: origin });
+
+async function smoke(base: string) {
+const infoFor = (id: string, user = '1') => fetch(`${base}/tables/${id}`, { headers: asUser(user) });
+const access = (id: string, user: string, action: string, extra = {}) => fetch(`${base}/tables/${id}/access`, {
+  method: 'POST', headers: asUser(user), body: JSON.stringify({ action, ...extra }),
+});
+async function admit(id: string, user: string) {
+  const response = await access(id, '1', 'issue');
+  const { code, ref } = await response.json() as any;
+  if (!code || !(await access(id, user, 'redeem', { code })).ok) throw Error('admission failed');
+  return ref;
+}
 type Msg = { t: string; [k: string]: any };
 
 class Player {
   readonly id: string;
+  readonly tableId: string;
   readonly ws: WebSocket;
   readonly inbox: Msg[] = [];
   readonly opened: Promise<unknown>;
@@ -12,6 +35,7 @@ class Player {
 
   constructor(id: string, tableId: string) {
     this.id = id;
+    this.tableId = tableId;
     this.ws = new WebSocket(`${base.replace(/^http/, 'ws')}/tables/${tableId}/ws`);
     this.opened = new Promise((resolve, reject) => {
       this.ws.addEventListener('open', resolve, { once: true });
@@ -25,8 +49,9 @@ class Player {
   }
 
   async open(): Promise<void> {
+    if (this.id !== '1' && !(await infoFor(this.tableId, this.id)).ok) await admit(this.tableId, this.id);
     await this.opened;
-    this.send({ t: 'hello', initData: `dev:${this.id}:Player${this.id}` });
+    this.send({ t: 'hello', initData: signed(this.id) });
     await this.until((m) => m.t === 'welcome');
   }
 
@@ -59,18 +84,54 @@ function check(ok: unknown, what: string): void {
 
 const created = await fetch(`${base}/tables`, {
   method: 'POST',
-  headers: { Authorization: 'tma dev:1:Host', 'Content-Type': 'application/json' },
+  headers: asUser('1'),
   body: JSON.stringify({ smallBlind: 5, bigBlind: 10 }),
 });
 check(created.status === 201, 'create table');
 const { id } = (await created.json()) as { id: string };
-const info = (await (await fetch(`${base}/tables/${id}`)).json()) as { bigBlind: number; maxSeats: number };
-check(info.bigBlind === 10 && info.maxSeats === 9, 'public table info');
+const info = (await (await infoFor(id)).json()) as { bigBlind: number; maxSeats: number };
+check(info.bigBlind === 10 && info.maxSeats === 9, 'owner table info');
 
 const unauth = new Player('x', id);
 await unauth.opened;
 unauth.send({ t: 'hello', initData: 'query_id=1&hash=00' });
 check((await unauth.until((m) => m.t === 'error')).code === 'unauthorized', 'bad initData is rejected');
+
+async function denied(table: string, user: string) {
+  const guest = new Player(user, table);
+  await guest.opened;
+  guest.send({ t: 'hello', initData: signed(user), isCreator: true });
+  check(await guest.closed === 4004 && !guest.inbox.length, 'no welcome, state or chat without grant');
+}
+await denied(id, '2');
+check((await infoFor(id, '2')).status === 403 && (await fetch(`${base}/tables/${id}`)).status === 401, 'metadata protected');
+check((await fetch(`${base}/tables`, { method: 'POST', headers: asUser('2'), body: '{"creatorId":"2"}' })).status === 403,
+  'no self-assignment');
+check((await access(id, '2', 'issue')).status === 403, 'owner only issuance');
+const issue = await access(id, '1', 'issue');
+check(issue.headers.get('Cache-Control') === 'no-store' && issue.headers.get('Access-Control-Allow-Origin') === origin,
+  'private response headers');
+const { code, ref } = await issue.json() as any;
+check(!!code && !(await (await access(id, '1', 'list')).text()).includes(code), 'one display only');
+check((await fetch(`${base}/tables/${id}/access`, {
+  method: 'POST', headers: { ...asUser('1'), Origin: 'https://other.invalid' }, body: '{"action":"issue"}',
+})).status === 403, 'foreign origin denied');
+const race = await Promise.all(['5', '6'].map(user => access(id, user, 'redeem', { code })));
+check(race.filter(r => r.ok).length === 1, 'one atomic redemption');
+const redeemer = race[0]!.ok ? '5' : '6';
+check((await access(id, redeemer, 'revoke', { ref })).status === 403, 'guest cannot revoke');
+const sessions = [new Player(redeemer, id), new Player(redeemer, id)];
+for (const session of sessions) {
+  await session.open();
+  await session.until(m => m.t === 'chat');
+  check(!JSON.stringify(session.inbox).includes(code), 'secret absent from all frames');
+}
+check((await access(id, '1', 'revoke', { ref })).ok, 'owner revoke');
+check((await Promise.all(sessions.map(s => s.closed))).every(n => n === 4004), 'all active sessions closed');
+await denied(id, redeemer);
+check((await access(id, redeemer, 'redeem', { code })).status === 403, 'no reuse after revocation');
+for (let i = 0; i < 5; i++) await access(id, '7', 'redeem', { code });
+check((await access(id, '7', 'redeem', { code })).status === 429, 'guessing throttled');
 
 const host = new Player('1', id);
 const a = new Player('2', id);
@@ -117,12 +178,12 @@ console.log(`table ${id}: all good`);
 
 const tCreated = await fetch(`${base}/tables`, {
   method: 'POST',
-  headers: { Authorization: 'tma dev:1:Host', 'Content-Type': 'application/json' },
+  headers: asUser('1'),
   body: JSON.stringify({ tournament: { preset: 'fast', startingStack: 1000, levelHands: 1 } }),
 });
 check(tCreated.status === 201, 'create tournament');
 const tid = ((await tCreated.json()) as { id: string }).id;
-const tInfo = (await (await fetch(`${base}/tables/${tid}`)).json()) as { mode: string; tournament: { status: string } };
+const tInfo = (await (await infoFor(tid)).json()) as { mode: string; tournament: { status: string } };
 check(tInfo.mode === 'tournament' && tInfo.tournament.status === 'registering', 'tournament info: registering');
 
 const entrants = ['1', '2', '3'].map((n) => new Player(n, tid));
@@ -161,7 +222,7 @@ console.log(`tournament ${tid}: all good`);
 
 const rCreated = await fetch(`${base}/tables`, {
   method: 'POST',
-  headers: { Authorization: 'tma dev:1:Host', 'Content-Type': 'application/json' },
+  headers: asUser('1'),
   body: JSON.stringify({ smallBlind: 5, bigBlind: 10 }),
 });
 const rid = ((await rCreated.json()) as { id: string }).id;
@@ -240,14 +301,14 @@ console.log(`rules table ${rid}: all good`);
 const create = (body: object) =>
   fetch(`${base}/tables`, {
     method: 'POST',
-    headers: { Authorization: 'tma dev:1:Host', 'Content-Type': 'application/json' },
+    headers: asUser('1'),
     body: JSON.stringify(body),
   });
 const badVariant = await create({ variant: 'razz' });
 check(badVariant.status === 400 && ((await badVariant.json()) as any).error === 'bad_variant', 'an unknown variant is refused');
 
 const oid = ((await (await create({ variant: 'omaha', smallBlind: 5, bigBlind: 10 })).json()) as { id: string }).id;
-const oInfo = (await (await fetch(`${base}/tables/${oid}`)).json()) as { variant: string };
+const oInfo = (await (await infoFor(oid)).json()) as { variant: string };
 check(oInfo.variant === 'omaha', 'Omaha table info');
 const [oh, oa] = ['1', '2'].map((n) => new Player(n, oid)) as [Player, Player];
 for (const [seat, p] of [oh, oa].entries()) {
@@ -290,7 +351,6 @@ check(sState.hand.bomb === null && sState.hand.actions.map((x: any) => x.action)
 for (const p of [sh, sa]) p.ws.close();
 console.log(`short deck table ${sid}: all good`);
 
-const asUser = (n: string, name = `Player${n}`) => ({ Authorization: `tma dev:${n}:${name}`, 'Content-Type': 'application/json' });
 const memory = async (path: string, user = '2', init: RequestInit = {}) => {
   const res = await fetch(`${base}/memory${path}`, { ...init, headers: asUser(user) });
   return { status: res.status, body: (await res.json()) as any };
@@ -323,7 +383,30 @@ const again = new Player('1', reopened.body.id);
 await again.open();
 const seeded = await again.until((m) => m.t === 'state');
 check(['2', '3'].every((u) => seeded.table.members.some((m: any) => m.userId === u)), 'the reopened table has the same players');
+await denied(reopened.body.id, '2');
+check((await memory(`/tables/${id}/reopen`, '2', { method: 'POST' })).status === 403, 'guest cannot reopen');
+const active = new Player('2', id);
+await active.open();
+const before = (await active.until(m => m.t === 'state')).table.you;
+const list = (await (await access(id, '1', 'list')).json() as any).passes;
+await access(id, '1', 'revoke', { ref: list[0].ref });
+check(await active.closed === 4004, 'seated guest disconnected');
+await denied(id, '2');
+check(!(await memory('/tables')).body.tables.some((row: any) => row.id === id), 'revoked table hidden');
+check((await memory(`/tables/${id}/hands/1/share`)).status === 403, 'hand history protected');
+await admit(id, '2');
+const restored = new Player('2', id);
+await restored.open();
+const after = (await restored.until(m => m.t === 'state')).table.you;
+check(before.seat !== null && before.seat === after.seat && before.chips === after.chips, 'seat and stack intact');
+restored.ws.close();
 again.ws.close();
 console.log(`memory: all good`);
 
-export {};
+}
+
+try {
+  await smoke((await worker.ready).origin);
+} finally {
+  await worker.dispose();
+}

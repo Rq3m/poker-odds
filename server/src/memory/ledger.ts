@@ -48,12 +48,12 @@ export class Ledger extends DurableObject<object> {
     this.store.reopened(fromId, to, title);
   }
 
-  async rating(userId: string, month: string) {
-    return this.store.rating(userId, month);
+  async rating(userId: string, month: string, scope: string[]) {
+    return this.store.rating(userId, month, scope);
   }
 
-  async stats(userIds: string[]) {
-    return this.store.stats(userIds);
+  async stats(userIds: string[], scope: string[]) {
+    return this.store.stats(userIds, scope);
   }
 
   async achievements(userId: string) {
