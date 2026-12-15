@@ -8,19 +8,36 @@ All bodies and WebSocket frames are JSON. Times are Unix milliseconds of the ser
 Every request is made as a Telegram user. The client sends the Mini App's raw `Telegram.WebApp.initData` string; the server checks its HMAC-SHA256 against `BOT_TOKEN` (Telegram's Web App rules) and that `auth_date` is no older than 24 hours.
 User id = `user.id` as a string; the name is `first_name last_name`, else `username`, cut to 32 characters. The photo is `user.photo_url` when it is a plain `https://` link of up to 500 characters, else none; a dev login has none.
 
-Local runs only: with `DEV_AUTH=1` in the env, `dev:<id>:<name>` is accepted in place of `initData` (`dev:2:Петя`). Any other value of `DEV_AUTH`, or none, turns this off.
+## Private table access
+
+Server prerequisites are a verified bot token, `OWNER_TELEGRAM_ID` (one positive decimal Telegram user ID), and `APP_ORIGIN` (the Mini App's exact HTTPS origin without a path or trailing slash). Leave `DEV_AUTH` unset. Missing configuration, development login mode, changed ownership and tables predating the private access record fail closed. No automatic adoption or migration. No values are shipped here. Configure separately before a coordinated Worker and Mini App release. Never log request bodies, authorization headers or access responses at the edge.
+
+Only the signed owner creates or reopens tables and joins them without a code. Telegram group membership, link possession, roster membership and client role flags confer no rights. The link or number identifies the table. On first entry the guest supplies a separate personal code received directly from the owner. The first verified account to redeem it wins, so the owner must keep delivery private. There is no recipient verification before redemption.
+
+Use `POST /tables/:id/access` with the exact configured Origin, the same Authorization header as creation and a JSON body. Responses use `Cache-Control: no-store` and origin-specific CORS. The access endpoint never accepts a code from a URL.
+
+| action | Request and result |
+|---|---|
+| issue | Explicit owner action. Returns a random 128-bit hexadecimal code once, a table-local revocation reference and the pass list. The code is shown with its reference in a temporary dialog. Closing or hiding discards it. If delivery fails, list and revoke the unused reference before issuing again. |
+| list | Owner only. Each entry contains ref, expires and used. Up to 64 unexpired passes per table. |
+| revoke | Owner supplies ref. Cancels an unused code or terminates all sockets for that grant. |
+| redeem | Guest supplies code in the body. The table stores only a SHA-256 digest of the code. A serialized Durable Object transaction binds it once to the signed ID and schedules expiry. Five attempts per account per minute, with a table cap of 100 distinct attempting accounts per minute. Invalid attempts return 403, throttling returns 429. |
+
+The six-hour window starts at issuance. Reconnect uses signed initData alone until expiry or revocation. No code in Telegram links, browser storage, logs, state or chat frames. The server checks admission before join, commands, presence, broadcasts, chat history and turn notifications. The earliest active expiry shares the game alarm. Close 4004 terminates reconnect and hides the previous table. A new code for the same account restores its seat and current stack. Revocation does not kick, reset or freeze play. Normal timeouts, blinds and tournament rules continue. Already delivered data or messages cannot be recalled.
+
+History lists include only admitted tables. Rating, statistics and awards are scoped to that list (50 recent plus standing tables) and an optional admitted current table supplied as `table`. Hand sharing requires current access. Reopen copies the roster and settings but starts with fresh admissions. The optional group link has no authorization role.
 
 ## HTTP
 
 | Request | Answer |
 |---|---|
-| `POST /tables`, header `Authorization: tma <initData>`, body `{ "variant": "omaha", "smallBlind": 5, "bigBlind": 10 }` (blinds default 1 / 2; whole numbers, 1 ≤ small ≤ big ≤ 1 000 000) | `201 { "id": "k3m9x2pq7a" }`. The caller is the table's creator. The id is the invite link's `startapp` value. `variant`: `"holdem"` (default), `"omaha"` or `"shortdeck"`, see [Variants](#variants); fixed for the life of the table. Anything else: `400 { "error": "bad_variant" }`. |
+| `POST /tables`, header `Authorization: tma <initData>`, body `{ "variant": "omaha", "smallBlind": 5, "bigBlind": 10 }` (blinds default 1 / 2; whole numbers, 1 ≤ small ≤ big ≤ 1 000 000) | `201 { "id": "k3m9x2pq7a" }`. Only the configured owner may create (403 otherwise). The id is the invite link's `startapp` value. `variant`: `"holdem"` (default), `"omaha"` or `"shortdeck"`, see [Variants](#variants); fixed for the life of the table. Anything else: `400 { "error": "bad_variant" }`. |
 | `POST /tables` with `{ "tournament": { … } }` | A tournament table, see [Tournament](#tournament). `variant` works the same; `smallBlind` / `bigBlind` are ignored, the first level sets them. Bad settings: `400 { "error": "bad_tournament" }`. |
-| `GET /tables/:id` | `200 { id, mode, variant, smallBlind, bigBlind, seated, maxSeats, tournament }`, or `404`. No auth: enough for a lobby card before joining. `mode` is `"cash"` or `"tournament"`; `tournament` is `null` for cash, else `{ status: "registering" \| "running" \| "finished", startingStack, entrants }` (`entrants` = seated players while registering). |
+| `GET /tables/:id` | `200 { id, mode, variant, smallBlind, bigBlind, seated, maxSeats, tournament }`, or 401 without signed authorization, 403 without access. `mode` is `"cash"` or `"tournament"`; `tournament` is `null` for cash, else `{ status: "registering" \| "running" \| "finished", startingStack, entrants }` (`entrants` = seated players while registering). |
 | `GET /tables/:id/ws` with `Upgrade: websocket` | the table's socket, see below. `404` for an unknown table. |
 | `/memory/…` | history, my tables, rating, achievements, stats, share a hand, see [Memory](#memory). |
 
-Errors: `{ "error": "unauthorized" | "bad_blinds" | "bad_variant" | "bad_tournament" | "bad_message" | "not_found" | "method_not_allowed" }`. CORS is open (`*`); auth is in the header, not in cookies.
+Errors: `{ "error": "unauthorized" | "bad_blinds" | "bad_variant" | "bad_tournament" | "bad_message" | "not_found" | "method_not_allowed" }`. Outside the access endpoint CORS is open (`*`); auth is in the header, not in cookies.
 
 ## WebSocket
 
@@ -201,7 +218,7 @@ When a hand ends before the river, a player who folded in it may send `rabbit` a
 
 ### «Твой ход» in Telegram
 
-When it is a player's turn and that player has no open socket, or every socket reported `visible: false`, the server sends a Telegram message from the bot: «Твой ход за столом 5/10» with a button «Открыть стол» → `https://t.me/<BOT_NAME>?startapp=<tableId>`. At most one message per player every 3 minutes, never while the table is paused. A user who never pressed Start in the bot (Telegram answers 403) is skipped quietly. Needs `BOT_TOKEN` (secret) and `BOT_NAME` (`wrangler.toml` var); without them nothing is sent.
+When it is an admitted player's turn and that player has no open socket, or every socket reported `visible: false`, the server sends a Telegram message from the bot: «Твой ход за столом 5/10» with a button «Открыть стол» → `https://t.me/<BOT_NAME>?startapp=<tableId>`. At most one message per player every 3 minutes, never while the table is paused. A user who never pressed Start in the bot (Telegram answers 403) is skipped quietly. Needs `BOT_TOKEN` (secret) and `BOT_NAME` (`wrangler.toml` var); without them nothing is sent.
 
 ## Talk
 
@@ -310,7 +327,7 @@ Every request needs `Authorization: tma <initData>` (`401 unauthorized` without 
 
 | Request | Answer |
 |---|---|
-| `GET /memory/tables` | `{ tables: [MyTable] }`: tables the caller created or was dealt a hand at, last activity first, at most 50 plus every standing table. |
+| `GET /memory/tables` | `{ tables: [MyTable], canCreate: boolean }`: tables the caller created or was dealt a hand at, last activity first, at most 50 plus every standing table. |
 | `POST /memory/tables/:id/standing`, body `{ "title": "Пятница" }` or `{ "title": null }` | Creator only. Marks the table as standing under that name (1 … 32 characters after trimming, else `400 bad_title`), or unmarks it. `{ ok: true }`. |
 | `POST /memory/tables/:id/reopen` | Creator of a standing table only. A new table with the same variant, blinds, rules, helper, group link and tournament settings; everyone who was dealt a hand at the old one is already a member (no seat, no chips). The standing name moves to the new table. `201 { id, name }`. |
 | `GET /memory/rating?month=2026-12` | `{ month, allTime: [Row], monthly: [Row] }`, `Row = { id, name, photo, net, hands }`, best first. Only the caller and players who were dealt a hand at a table where the caller was dealt one too. `net` = chips won minus chips lost at cash tables (tournament chips do not count), all time and in the calendar month in Moscow time; `month` defaults to the current one. |

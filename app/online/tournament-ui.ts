@@ -497,7 +497,7 @@ export function mountTournament(deps: TournamentDeps): TournamentUi {
     const played = tv.standings.some((x) => x.userId === me);
     const next = tv.next;
     const lead = next && next.by !== me ? `<p class="note">${esc(nameOf(t, next.by))} собирает новый турнир — с теми же блайндами и стеком</p>` : '';
-    const again = played || next ? `<button class="cta wide" type="button" data-t="again" ${wantNext ? 'disabled' : ''}>${wantNext ? 'Создаю…' : 'Ещё турнир'}</button>` : '';
+    const again = (played && t.you.isCreator) || next ? `<button class="cta wide" type="button" data-t="again" ${wantNext ? 'disabled' : ''}>${wantNext ? 'Создаю…' : 'Ещё турнир'}</button>` : '';
     return `<div class="tscrim"></div>
       <section class="tpod" role="dialog" aria-modal="true" aria-labelledby="tpod-title">
         <header><small>Турнир окончен</small><h3 id="tpod-title">${title}</h3><p>${meta}</p></header>
