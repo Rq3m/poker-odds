@@ -94,14 +94,14 @@ describe('Connection', () => {
     c.stop();
   });
 
-  it('gives up on a refused login', () => {
+  it.each([4001, 4004])('stops reconnecting after terminal close %i', code => {
     const c = connection();
     c.start();
     sockets[0]!.accept();
-    sockets[0]!.drop(4001);
+    sockets[0]!.drop(code);
     vi.advanceTimersByTime(60_000);
     expect(sockets).toHaveLength(1);
-    expect(events.at(-1)).toEqual({ type: 'closed', code: 4001 });
+    expect(events.at(-1)).toEqual({ type: 'closed', code });
     c.wake();
     expect(sockets).toHaveLength(1);
   });

@@ -2,25 +2,26 @@ import { createHmac } from 'node:crypto';
 
 const fixture = './local-worker.mjs';
 const { worker, origin, token } = await import(fixture);
-function signed(n: string) {
+function signed(n: string, start = '') {
   const auth_date = String(Math.floor(Date.now() / 1000));
   const user = JSON.stringify({ id: Number(n), first_name: 'Profile' + n });
   const key = createHmac('sha256', 'WebAppData').update(token).digest();
-  const hash = createHmac('sha256', key).update(`auth_date=${auth_date}\nuser=${user}`).digest('hex');
-  return new URLSearchParams({ auth_date, user, hash }).toString();
+  const hash = createHmac('sha256', key).update(`auth_date=${auth_date}\n${start ? 'start_param=' + start + '\n' : ''}user=${user}`).digest('hex');
+  return new URLSearchParams({ auth_date, ...(start && { start_param: start }), user, hash }).toString();
 }
-const asUser = (n: string) => ({ Authorization: 'tma ' + signed(n), 'Content-Type': 'application/json', Origin: origin });
+const asUser = (n: string, start = '') => ({ Authorization: 'tma ' + signed(n, start), 'Content-Type': 'application/json', Origin: origin });
 
 async function smoke(base: string) {
 const infoFor = (id: string, user = '1') => fetch(`${base}/tables/${id}`, { headers: asUser(user) });
-const access = (id: string, user: string, action: string, extra = {}) => fetch(`${base}/tables/${id}/access`, {
-  method: 'POST', headers: asUser(user), body: JSON.stringify({ action, ...extra }),
+const access = (id: string, user: string, action: string, extra = {}, start = '') => fetch(`${base}/tables/${id}/access`, {
+  method: 'POST', headers: asUser(user, start), body: JSON.stringify({ action, ...extra }),
 });
+const enter = (id: string, user: string, start: string) => access(id, user, 'join', {}, start);
+async function invite(id: string) {
+  return ((await (await access(id, '1', 'invite')).json()) as { link: string }).link;
+}
 async function admit(id: string, user: string) {
-  const response = await access(id, '1', 'issue');
-  const { code, ref } = await response.json() as any;
-  if (!code || !(await access(id, user, 'redeem', { code })).ok) throw Error('admission failed');
-  return ref;
+  if (!(await enter(id, user, await invite(id))).ok) throw Error('admission failed');
 }
 type Msg = { t: string; [k: string]: any };
 
@@ -48,8 +49,8 @@ class Player {
     });
   }
 
-  async open(): Promise<void> {
-    if (this.id !== '1' && !(await infoFor(this.tableId, this.id)).ok) await admit(this.tableId, this.id);
+  async open(autoAdmit = true): Promise<void> {
+    if (autoAdmit && this.id !== '1' && !(await infoFor(this.tableId, this.id)).ok) await admit(this.tableId, this.id);
     await this.opened;
     this.send({ t: 'hello', initData: signed(this.id) });
     await this.until((m) => m.t === 'welcome');
@@ -107,31 +108,31 @@ await denied(id, '2');
 check((await infoFor(id, '2')).status === 403 && (await fetch(`${base}/tables/${id}`)).status === 401, 'metadata protected');
 check((await fetch(`${base}/tables`, { method: 'POST', headers: asUser('2'), body: '{"creatorId":"2"}' })).status === 403,
   'no self-assignment');
-check((await access(id, '2', 'issue')).status === 403, 'owner only issuance');
-const issue = await access(id, '1', 'issue');
+for (const action of ['invite', 'replace', 'disable', 'finish']) {
+  check((await access(id, '2', action, { confirm: true })).status === 403, 'owner only: ' + action);
+}
+const issue = await access(id, '1', 'invite');
 check(issue.headers.get('Cache-Control') === 'no-store' && issue.headers.get('Access-Control-Allow-Origin') === origin,
   'private response headers');
-const { code, ref } = await issue.json() as any;
-check(!!code && !(await (await access(id, '1', 'list')).text()).includes(code), 'one display only');
-check((await fetch(`${base}/tables/${id}/access`, {
-  method: 'POST', headers: { ...asUser('1'), Origin: 'https://other.invalid' }, body: '{"action":"issue"}',
+const { link } = await issue.json() as { link: string };
+check(!!link && await invite(id) === link, 'copy again');
+check((await fetch(base + '/tables/' + id + '/access', {
+  method: 'POST', headers: { ...asUser('1'), Origin: 'https://other.invalid' }, body: '{"action":"invite"}',
 })).status === 403, 'foreign origin denied');
-const race = await Promise.all(['5', '6'].map(user => access(id, user, 'redeem', { code })));
-check(race.filter(r => r.ok).length === 1, 'one atomic redemption');
-const redeemer = race[0]!.ok ? '5' : '6';
-check((await access(id, redeemer, 'revoke', { ref })).status === 403, 'guest cannot revoke');
-const sessions = [new Player(redeemer, id), new Player(redeemer, id)];
-for (const session of sessions) {
-  await session.open();
-  await session.until(m => m.t === 'chat');
-  check(!JSON.stringify(session.inbox).includes(code), 'secret absent from all frames');
-}
-check((await access(id, '1', 'revoke', { ref })).ok, 'owner revoke');
-check((await Promise.all(sessions.map(s => s.closed))).every(n => n === 4004), 'all active sessions closed');
-await denied(id, redeemer);
-check((await access(id, redeemer, 'redeem', { code })).status === 403, 'no reuse after revocation');
-for (let i = 0; i < 5; i++) await access(id, '7', 'redeem', { code });
-check((await access(id, '7', 'redeem', { code })).status === 429, 'guessing throttled');
+check((await access(id, '7', 'join', { start_param: link })).status === 403, 'unsigned body ignored');
+check((await enter(id, '7', id)).status === 403 && (await enter(id, '7', link + '0')).status === 403, 'number and bad link denied');
+const forged = asUser('7');
+forged.Authorization += '&start_param=' + link;
+check((await fetch(base + '/tables/' + id + '/access', {
+  method: 'POST', headers: forged, body: '{"action":"join"}',
+})).status === 401, 'start parameter must be signed');
+const race = await Promise.all(['2', '3'].map(user => enter(id, user, link)));
+check(race.every(r => r.ok), 'two concurrent signed guests share one link');
+const rotated = await access(id, '1', 'replace');
+const replacement = (await rotated.json() as { link: string }).link;
+check((await enter(id, '7', link)).status === 403 && (await enter(id, '7', replacement)).ok, 'replacement invalidates old link');
+check((await access(id, '1', 'disable')).ok && (await enter(id, '8', replacement)).status === 403, 'disabled link rejected');
+check((await infoFor(id, '2')).ok && (await infoFor(id, '3')).ok, 'identity persists after rotation and disable');
 
 const host = new Player('1', id);
 const a = new Player('2', id);
@@ -149,6 +150,8 @@ host.send({ t: 'start' });
 const players = [host, a, b];
 const holes = new Map<Player, string[]>();
 for (const p of players) holes.set(p, (await p.until((m) => m.t === 'state' && m.table.you.hole)).table.you.hole);
+const finish = (table: string) => access(table, '1', 'finish', { confirm: true });
+check((await finish(id)).status === 409, 'active hand cannot be closed');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 for (let i = 0; i < 200 && !players.every((p) => p.state.lastHand); i++) {
   const p = players.find((q) => q.state.you.legal);
@@ -173,6 +176,11 @@ const ping = new Promise((r) => a.ws.addEventListener('message', (e) => String(e
 a.ws.send('{"t":"ping"}');
 await ping;
 check(true, 'ping/pong');
+const activeLink = await invite(id);
+host.send({ t: 'pause' });
+await host.until(m => m.t === 'state' && !m.table.running && m.table.lastHand);
+check((await enter(id, '8', activeLink)).ok, 'pause after showdown keeps admission open');
+check(players.every(p => !JSON.stringify(p.inbox).includes(link)), 'no invitation in socket frames');
 for (const p of [host, a, b, unauth]) p.ws.close();
 console.log(`table ${id}: all good`);
 
@@ -186,6 +194,8 @@ const tid = ((await tCreated.json()) as { id: string }).id;
 const tInfo = (await (await infoFor(tid)).json()) as { mode: string; tournament: { status: string } };
 check(tInfo.mode === 'tournament' && tInfo.tournament.status === 'registering', 'tournament info: registering');
 
+check((await enter(tid, '9', activeLink)).status === 403, 'cross-table invitation denied');
+const tournamentLink = await invite(tid);
 const entrants = ['1', '2', '3'].map((n) => new Player(n, tid));
 for (const p of entrants) await p.open();
 for (const [seat, p] of entrants.entries()) p.send({ t: 'sit', seat });
@@ -217,7 +227,14 @@ check(winner.chips === 3000, 'the winner has all the chips');
 const late = entrants[2]!.inbox.length;
 entrants[2]!.send({ t: 'sit', seat: 7 });
 check((await entrants[2]!.until((m) => m.t === 'error', late)).code === 'tournament_over', 'the finished table is read-only');
+check((await enter(tid, '8', tournamentLink)).status === 403 && (await access(tid, '1', 'invite')).status === 403,
+  'tournament final seals invitations');
+await denied(tid, '8');
 for (const p of entrants) p.ws.close();
+const review = new Player('2', tid);
+await review.open(false);
+check((await review.until(m => m.t === 'state')).table.tournament.standings.length === 3, 'return for final standings');
+review.ws.close();
 console.log(`tournament ${tid}: all good`);
 
 const rCreated = await fetch(`${base}/tables`, {
@@ -234,6 +251,7 @@ const errorFrom = async (p: Player, msg: Msg) => {
   return (await p.until((m) => m.t === 'error', n)).code;
 };
 
+check((await errorFrom(rs, { t: 'chat', text: 'startapp=' + activeLink })) === 'bad_text', 'invitation rejected in chat');
 rh.send({ t: 'group', link: 'https://t.me/+smokeTest' });
 await rs.until((m) => m.t === 'state' && m.table.groupLink === 'https://t.me/+smokeTest');
 check(rs.state.rules.runItTwice && !rs.state.rules.straddle, 'group link and default rules reach a spectator');
@@ -284,10 +302,22 @@ rh.send({ t: 'start' });
 await rs.until((m) => m.t === 'state' && m.table.hand && m.table.hand.id === 2);
 rh.send({ t: 'pause' });
 await rs.until((m) => m.t === 'state' && m.table.hand?.pausedLeft > 0 && m.table.hand.deadline === null);
+check((await finish(rid)).status === 409, 'paused hand cannot be closed');
 const mover = [rh, ra].find((q) => q.state.hand.toActSeat === q.state.you.seat)!;
 check((await errorFrom(mover, { t: 'act', action: 'fold' })) === 'paused', 'a paused hand takes no action');
+await access(rid, '1', 'disable');
+const paused = (await ra.until(m => m.t === 'state' && m.table.hand?.pausedLeft > 0)).table;
+ra.ws.close();
+await ra.closed;
+const returned = new Player('2', rid);
+await returned.open(false);
+const resumed = (await returned.until(m => m.t === 'state')).table;
+check(resumed.you.seat === paused.you.seat && resumed.you.chips === paused.you.chips &&
+  resumed.hand.id === paused.hand.id && resumed.hand.toActSeat === paused.hand.toActSeat &&
+  JSON.stringify(resumed.hand.actions) === JSON.stringify(paused.hand.actions), 'mid-hand reconnect preserves seat, stack and turn');
+const resumeFrom = rs.inbox.length;
 rh.send({ t: 'start' });
-await rs.until((m) => m.t === 'state' && m.table.running && m.table.hand?.deadline);
+await rs.until((m) => m.t === 'state' && m.table.hand?.id === 2 && m.table.running && m.table.hand?.deadline, resumeFrom);
 check(true, 'resume restarts the clock');
 
 rs.ws.close();
@@ -295,7 +325,7 @@ const back = new Player('4', rid);
 await back.open();
 const log = await back.until((m) => m.t === 'chat');
 check(log.lines.some((l: any) => l.text === 'Всем привет'), 'a reconnecting client gets the recent chat');
-for (const p of [rh, ra, back]) p.ws.close();
+for (const p of [rh, returned, back]) p.ws.close();
 console.log(`rules table ${rid}: all good`);
 
 const create = (body: object) =>
@@ -388,18 +418,26 @@ check((await memory(`/tables/${id}/reopen`, '2', { method: 'POST' })).status ===
 const active = new Player('2', id);
 await active.open();
 const before = (await active.until(m => m.t === 'state')).table.you;
-const list = (await (await access(id, '1', 'list')).json() as any).passes;
-await access(id, '1', 'revoke', { ref: list[0].ref });
-check(await active.closed === 4004, 'seated guest disconnected');
-await denied(id, '2');
-check(!(await memory('/tables')).body.tables.some((row: any) => row.id === id), 'revoked table hidden');
-check((await memory(`/tables/${id}/hands/1/share`)).status === 403, 'hand history protected');
-await admit(id, '2');
+await access(id, '1', 'disable');
+check((await infoFor(id, '2')).ok, 'disabled link keeps seated guest');
+check(!JSON.stringify([mine, shared, stats, rating, info]).includes(activeLink), 'no invitation in history, share, stats or metadata');
+active.ws.close();
+await active.closed;
 const restored = new Player('2', id);
-await restored.open();
+await restored.open(false);
 const after = (await restored.until(m => m.t === 'state')).table.you;
 check(before.seat !== null && before.seat === after.seat && before.chips === after.chips, 'seat and stack intact');
-restored.ws.close();
+const ownerBack = new Player('1', id);
+await ownerBack.open();
+check((await access(id, '1', 'finish')).status === 403, 'explicit confirmation required');
+check((await access(id, '2', 'finish', { confirm: true })).status === 403, 'admitted guest cannot finish');
+const finalLink = await invite(id);
+check((await finish(id)).ok, 'confirmed end between hands');
+check((await restored.closed) === 4004 && (await ownerBack.closed) === 4004, 'all sockets closed');
+check(!(await infoFor(id)).ok && !(await infoFor(id, '2')).ok && !(await enter(id, '9', finalLink)).ok, 'closed for owner and guests');
+await denied(id, '2');
+check(!(await memory('/tables')).body.tables.some((row: any) => row.id === id), 'finished table hidden');
+check((await memory('/tables/' + id + '/hands/1/share')).status === 403, 'hand history protected');
 again.ws.close();
 console.log(`memory: all good`);
 

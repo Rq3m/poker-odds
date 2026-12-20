@@ -112,7 +112,7 @@ async function telegram(request) {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET') return;
+  if (request.method !== 'GET' || request.headers.has('Authorization')) return;
   const url = new URL(request.url);
   if (request.mode === 'navigate') event.respondWith(page(request));
   else if (url.origin === self.location.origin) event.respondWith(asset(request));

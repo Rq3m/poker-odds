@@ -10,7 +10,7 @@ import { Latest } from '../hand.ts';
 import type { Request, Response } from '../worker.ts';
 import { Connection, type SocketLike } from './connection.ts';
 import { avatar, esc, face } from './draw.ts';
-import { readEnv, startTable, type OnlineEnv } from './env.ts';
+import { readEnv, launchTable, type OnlineEnv } from './env.ts';
 import { mountFelt, setCard } from './felt.ts';
 import { BACKS, FELTS, FRAMES, LOOK_KEY, parseLook, type Look } from './look.ts';
 import { userIdOf } from './memory.ts';
@@ -339,7 +339,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 7000);
     try {
-      return await fetch(`${env.server}${path}`, { ...init, signal: ctrl.signal });
+      return await fetch(`${env.server}${path}`, { ...init, signal: ctrl.signal, redirect: 'error', referrerPolicy: 'no-referrer' });
     } finally {
       clearTimeout(timer);
     }
@@ -372,10 +372,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   let pendingTable = '';
   let accessBusy = false;
   let accessEpoch = 0;
-  let passes: { ref: string; expires: number; used: boolean }[] = [];
   const secret = document.createElement('dialog');
   secret.className = 'private-pass';
-  secret.innerHTML = '<p>Одноразовый код на 6 часов. Показывается один раз. Передай лично.</p><strong></strong><button class="cta" type="button">Скрыть</button>';
+  secret.innerHTML = '<p>Скопируй ссылку и передай только друзьям.</p><strong></strong><button class="cta" type="button">Скопировать ссылку</button> <button class="link" type="button">Скрыть</button>';
   root.append(secret);
   function invalidateSecret() {
     accessEpoch++;
@@ -384,16 +383,18 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   function hideSecret() {
     secret.querySelector('strong')!.textContent = '';
     secret.close();
-    const input = root.querySelector<HTMLInputElement>('[data-pass]');
-    if (input) input.value = '';
   }
-  secret.querySelector('button')!.onclick = hideSecret;
+  secret.querySelector('button')!.onclick = () => {
+    const url = secret.querySelector('strong')!.textContent;
+    if (url) copy(url);
+  };
+  secret.querySelector('.link')!.addEventListener('click', hideSecret);
   secret.oncancel = hideSecret;
   document.addEventListener('visibilitychange', () => { if (document.hidden) invalidateSecret(); });
   addEventListener('pagehide', invalidateSecret);
   tg()?.onEvent?.('deactivated', invalidateSecret);
 
-  function requirePass(id: string) {
+  function accessDenied(id: string) {
     disconnect();
     setup = null;
     pendingTable = id;
@@ -401,36 +402,38 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     host.changed();
   }
 
-  async function access(action: 'issue' | 'list' | 'revoke' | 'redeem', ref?: string) {
-    const id = action === 'redeem' ? pendingTable : os?.tableId;
-    if (!id || accessBusy || !preflight()) return;
-    const input = root.querySelector<HTMLInputElement>('[data-pass]');
-    const code = input?.value.trim().toLowerCase();
-    if (input) input.value = '';
-    if (action === 'redeem' && (!code || !/^[a-f0-9]{32}$/.test(code))) return flash('Введи 32 символа кода доступа');
+  function accessRequest(id: string, action: string) {
+    return api('/tables/' + id + '/access', {
+      method: 'POST', cache: 'no-store',
+      headers: { Authorization: 'tma ' + headerSafe(env.initData!), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, confirm: action === 'finish' || undefined }),
+    });
+  }
+
+  async function access(action: 'invite' | 'disable' | 'replace' | 'finish') {
+    const t = os?.table;
+    if (!t?.you.isCreator || accessBusy || !preflight()) return;
+    if (action === 'finish' && (t.hand || !confirm('Завершить стол для всех? Игроки отключатся, вернуться к игре будет нельзя.'))) return;
+    if (action === 'replace' && !confirm('Создать новую ссылку? Старая перестанет пускать новых игроков.')) return;
     const epoch = accessEpoch;
     accessBusy = true;
     try {
-      const res = await api('/tables/' + id + '/access', {
-        method: 'POST', cache: 'no-store', redirect: 'error',
-        headers: { Authorization: 'tma ' + headerSafe(env.initData!), 'Content-Type': 'application/json' },
-        body: JSON.stringify(action === 'redeem' ? { action, code } : { action, ref }),
-      });
+      const res = await accessRequest(t.id, action);
       const data = await res.json().catch(() => ({}));
       if (epoch !== accessEpoch) return;
       if (res.status === 401) { disconnect(); return showNotice('unauthorized'); }
-      if (res.status === 429) return flash('Много попыток. Подожди минуту');
-      if (!res.ok) return flash(action === 'redeem' ? 'Код не принят. Запроси новый у владельца' : 'Не удалось изменить доступ');
-      if (action === 'redeem') return void join(id);
-      passes = data.passes;
-      render();
-      if (data.code && opened && presence.visible && !document.hidden && sheet === 'invite') {
-        secret.querySelector('p')!.textContent = 'Код №' + data.ref + ' на 6 часов. Показывается один раз. Передай лично.';
-        secret.querySelector('strong')!.textContent = data.code;
+      if (res.status === 409) return flash('Дождись окончания раздачи');
+      if (!res.ok) return flash('Не удалось изменить доступ');
+      if (action === 'finish') return toLobby();
+      if (action === 'disable') return flash('Ссылка отключена. Вошедшие сохраняют доступ');
+      const url = data.link && inviteLink(env.bot, env.app, data.link);
+      if (!url) return flash('Не настроена ссылка Telegram');
+      if (opened && presence.visible && !document.hidden && sheet === 'invite') {
+        secret.querySelector('strong')!.textContent = url;
         secret.showModal();
       }
     } catch {
-      if (epoch === accessEpoch) flash('Проверь связь и обнови список доступа');
+      if (epoch === accessEpoch) flash('Проверь связь и повтори попытку');
     } finally { accessBusy = false; }
   }
 
@@ -445,12 +448,18 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     render();
     let info: TableInfo | null = null;
     try {
+      const launch = launchTable();
+      if (launch?.invited && launch.id === id) {
+        const admission = await accessRequest(id, 'join');
+        // An old link can still route a returning player. Only their identity grants access.
+        if (!admission.ok && admission.status !== 403 && admission.status !== 401) throw new Error('admission');
+      }
       const res = await api(`/tables/${id}`, {
         headers: { Authorization: 'tma ' + headerSafe(env.initData!) }, cache: 'no-store',
       });
       if (res.status === 403 || res.status === 401) {
         busy = false;
-        if (res.status === 403) return requirePass(id);
+        if (res.status === 403) return accessDenied(id);
         disconnect();
         return showNotice('unauthorized');
       }
@@ -529,7 +538,6 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     pauseReplay();
     root.classList.remove('immersive');
     invalidateSecret();
-    passes = [];
     pendingTable = '';
     conn?.stop();
     conn = null;
@@ -561,7 +569,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
 
   function dispatch(e: OnlineEvent): void {
     if (!os) return;
-    if (e.type === 'closed' && e.code === 4004) return requirePass(os.tableId);
+    if (e.type === 'closed' && e.code === 4004) return accessDenied(os.tableId);
     if (e.type === 'closed') voice.reset();
     if (e.type === 'frame' && e.frame.t === 'voice') {
       const clip = e.frame;
@@ -606,6 +614,11 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     if (sheet === 'replay' && (myTurn(t) || !t.lastHand || t.lastHand.id !== replayId)) {
       sheet = null;
       parentMenu = null;
+      host.changed();
+    }
+    if (sheet === 'invite' && t.tournament?.status === 'finished') {
+      invalidateSecret();
+      sheet = null;
       host.changed();
     }
     memory.state(t);
@@ -736,7 +749,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     return `${calc}
       <div class="otitle"><b>${t.tournament ? tour.title(t) : `Стол${t.running ? '' : ' <em>пауза</em>'}`}${t.you.seat === null ? ' <em class="spect">зритель</em>' : ''}</b><span>${link}</span></div>
       ${sound}
-      <button class="ib" type="button" data-do="invite" aria-label="Позвать друзей"><svg><use href="#i-invite" /></svg></button>
+      ${t.you.isCreator && t.tournament?.status !== 'finished' ? '<button class="ib" type="button" data-do="invite" aria-label="Пригласить друзей"><svg><use href="#i-invite" /></svg></button>' : ''}
       <button class="ib" type="button" data-do="menu" aria-label="Стол, игроки и настройки"><svg><use href="#i-menu" /></svg></button>`;
   }
 
@@ -746,11 +759,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
 
   function noticeView(n: Notice): string {
     if (n === 'access') return `<div class="notice">
-      <h3>Приватный стол</h3><p>Для стола ${esc(pendingTable)} нужен личный код владельца. Если доступ закончился, попроси новый.</p>
-      <label class="fld"><input type="password" data-pass autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Код доступа" aria-label="Код доступа"></label>
-      <button type="button" class="cta" data-do="redeem">Войти за стол</button>
+      <h3>Приватный стол</h3><p>Стол ${esc(pendingTable)} закрыт или ссылка недействительна. Для первого входа открой актуальное приглашение владельца в Telegram.</p>
       <button type="button" class="link" data-do="lobby">Ко входу</button></div>`;
-    const url = n === 'noTelegram' ? inviteLink(env.bot, env.app, startTable() ?? '') : null;
+    const url = n === 'noTelegram' ? inviteLink(env.bot, env.app, launchTable()?.id ?? '') : null;
     if (url) {
       return `<div class="notice">
         <h3>Игра с друзьями</h3>
@@ -765,7 +776,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       offline: ['Сервер не отвечает', 'Проверь интернет или попробуй чуть позже.', 'retry', 'Попробовать ещё'],
       notFound: ['Такого стола нет', 'Проверь номер стола или попроси новую ссылку.', 'lobby', 'Ко входу'],
       unauthorized: ['Не получилось войти', 'Telegram не подтвердил вход. Закрой мини-приложение и открой снова.', 'calc', 'Открыть «Шансы»'],
-      kicked: ['Тебя убрали из-за стола', 'Так решил создатель стола. По ссылке-приглашению можно вернуться и смотреть игру.', 'lobby', 'Ко входу'],
+      kicked: ['Тебя убрали из-за стола', 'Так решил создатель стола. После раздачи можно вернуться зрителем.', 'lobby', 'Ко входу'],
     }[n];
     return `<div class="notice">
       <span class="nico"><svg><use href="#i-${n === 'noServer' ? 'plug' : n === 'offline' ? 'cloud' : 'table'}" /></svg></span>
@@ -814,9 +825,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       }
       </div>` : ''}
       <section class="ocard">
-        <p class="lbl">Стол друга</p>
+        <p class="lbl">Вернуться по номеру</p>
         <div class="joinrow">
-          <label class="fld"><input data-draft="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="номер стола или ссылка" value="${esc(drafts.code)}" /></label>
+          <label class="fld"><input data-draft="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="номер стола" value="${esc(drafts.code)}" /></label>
           <button class="cta" type="button" data-do="join">Войти</button>
         </div>
       </section>
@@ -963,29 +974,17 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         <button class="ib sm" type="button" data-do="close-sheet" aria-label="Закрыть"><svg><use href="#i-x" /></svg></button></div>`;
 
   function inviteView(t: TableView): string {
-    const link = inviteLink(env.bot, env.app, t.id);
-    const code = `${t.id.slice(0, 4)} ${t.id.slice(4, 8)} ${t.id.slice(8)}`;
-    const body = link
-      ? `<div class="linkbox"><span>${esc(link)}</span></div>
-         <div class="arow">
-           <button class="link" type="button" data-do="copy" data-text="${esc(link)}">Скопировать</button>
-           <button class="cta" type="button" data-do="share" data-text="${esc(link)}">Отправить другу</button>
-         </div>`
-      : `<div class="codebox"><small>номер стола</small><b>${code}</b></div>
-         <p class="note">Ссылка-приглашение появится, когда у бота настроят мини-приложение. Пока друг открывает игру и вводит этот номер.</p>
-         <div class="arow">
-           ${import.meta.env.DEV ? `<button class="link" type="button" data-do="copy" data-text="${esc(`${location.origin}${location.pathname}?table=${t.id}`)}">Ссылка для браузера</button>` : '<span></span>'}
-           <button class="cta" type="button" data-do="copy" data-text="${t.id}">Скопировать номер</button>
-         </div>`;
     return `<section class="sheet osheet" role="dialog" aria-modal="true" aria-labelledby="invite-title">
-      ${sheetHead('invite-title', t.tournament ? 'Позвать в турнир' : 'Позвать за стол', `${VARIANT_INFO[variantOf(t)].name} · ${t.tournament ? `стек ${chipsText(t.tournament.startingStack)}` : `блайнды ${chipsText(t.smallBlind)}/${chipsText(t.bigBlind)}`} · до 9 игроков`)}
+      ${sheetHead('invite-title', 'Пригласить друзей', 'Стол ' + t.id)}
       <div class="sbody">
-      ${body}
-      <p class="note">Ссылка и номер стола не дают доступа. Для каждого гостя нужен отдельный код.</p>
-      ${t.you.isCreator ? `<button type="button" class="cta wide" data-do="pass-issue">Выдать код на 6 часов</button>
-        <button type="button" class="link" data-do="pass-list">Обновить список доступа</button>
-        ${passes.map(p => `<div class="arow"><span>№${esc(p.ref)} · ${p.used ? 'вход выполнен' : 'ожидает'} · до ${new Date(p.expires).toLocaleTimeString('ru-RU')}</span>
-        <button type="button" class="link" data-do="pass-revoke" data-ref="${esc(p.ref)}">Отозвать</button></div>`).join('')}` : ''}
+        <p class="note">Одна ссылка для всех друзей. Войти сможет любой, кому её перешлют. Ничего не отправляется автоматически.</p>
+        <button type="button" class="cta wide" data-do="show-link">Пригласить друзей</button>
+        <p class="note">Открой ссылку снова, чтобы скопировать её. Если ссылка отключена, кнопка создаст новую.</p>
+        <div class="sgroup">
+          <button type="button" class="link" data-do="disable-link">Отключить ссылку</button>
+          <button type="button" class="link" data-do="replace-link">Создать новую ссылку</button>
+          <p class="note">После отключения или замены ссылки уже вошедшие сохраняют доступ до конца игры.</p>
+        </div>
       </div>
     </section>`;
   }
@@ -1079,6 +1078,10 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           ${memory.tiles()}
         </div>
         ${game}
+        ${t.you.isCreator && t.tournament?.status !== 'finished' ? `<div class="sgroup">
+          <button class="link" type="button" data-do="finish" ${t.hand ? 'disabled' : ''}>Завершить стол</button>
+          <p class="note">${t.hand ? 'Доступно между раздачами. Пауза не завершает раздачу.' : 'Игра закончится для всех. Доступ к столу закроется.'}</p>
+        </div>` : ''}
         ${bombSettings(t)}
         ${rules.settings(t)}
         <div class="sgroup"><p class="lbl">Игроки · ${t.members.length}</p><ul class="members">${rows}</ul></div>
@@ -1228,15 +1231,6 @@ export function mountOnline(host: OnlineHost): OnlineApi {
 
   /* ---------- events ---------- */
 
-  function share(link: string): void {
-    const text = 'Садись за покерный стол';
-    if (tg()?.openTelegramLink && tg()!.platform !== 'unknown') {
-      tg()!.openTelegramLink!(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
-    } else if (navigator.share) {
-      navigator.share({ url: link, text }).catch(() => {});
-    } else copy(link);
-  }
-
   function copy(text: string): void {
     const done = () => flash('Скопировано');
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text));
@@ -1248,11 +1242,11 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     area.value = text;
     area.setAttribute('readonly', '');
     Object.assign(area.style, { position: 'fixed', opacity: '0' });
-    document.body.append(area);
+    secret.append(area);
     area.select();
     const ok = document.execCommand('copy');
     area.remove();
-    flash(ok ? 'Скопировано' : text);
+    flash(ok ? 'Скопировано' : 'Выдели и скопируй ссылку вручную');
   }
 
   function setRaise(value: number, o: RaiseOptions): void {
@@ -1346,10 +1340,10 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         },1100);
         return renderSheet();
       }
-      case 'redeem': return void access('redeem');
-      case 'pass-list': return void access('list');
-      case 'pass-issue': return void access('issue');
-      case 'pass-revoke': return void access('revoke', d.ref);
+      case 'show-link': return void access('invite');
+      case 'disable-link': return void access('disable');
+      case 'replace-link': return void access('replace');
+      case 'finish': return void access('finish');
       case 'calc':
         host.haptic.select();
         return host.toCalc();
@@ -1381,7 +1375,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         return void create();
       case 'join': {
         const id = parseCode(drafts.code);
-        if (!id) return flash('Сначала введи номер стола из 10 символов или ссылку');
+        if (!id) return flash('Сначала введи номер стола из 10 символов');
         host.haptic.tap();
         return void join(id);
       }
@@ -1422,12 +1416,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       case 'back':
         host.haptic.select();
         return saveLook({ back: d.id as Look['back'] });
-      case 'copy':
-        host.haptic.tap();
-        return copy(d.text!);
-      case 'share':
-        host.haptic.tap();
-        return share(d.text!);
+
       case 'sit':
         host.haptic.tap();
         return send({ t: 'sit', seat: Number(d.seat) });
@@ -1541,6 +1530,10 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     }
     const key = el.dataset.draft as keyof typeof drafts | undefined;
     if (!key || key === 'helper' || key === 'variant') return;
+    // Keep only the routing id if someone pastes an invitation into the return field.
+    if (key === 'code' && /startapp=|_[a-f0-9]{32}/i.test(el.value)) {
+      el.value = parseCode(el.value) ?? '';
+    }
     drafts[key] = el.value;
     if (key === 'small' || key === 'big') {
       for (const b of root.querySelectorAll<HTMLButtonElement>('[data-do="blinds-preset"]')) {

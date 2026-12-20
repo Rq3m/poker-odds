@@ -567,12 +567,12 @@ export class Table {
     this.maybeStart(now);
   }
 
-  /** After the end: any entrant points everyone at a new tournament table; the first one stays. */
+  /** After the end: the owner points everyone at a new tournament table; the first one stays. */
   rematch(by: string, table: unknown): void {
     const t = this.tournament;
     if (!t) throw new GameError('tournament_only');
     if (t.status !== 'finished') throw new GameError('not_finished');
-    if (!t.entrants.includes(by)) throw new GameError('forbidden');
+    this.creator(by);
     if (typeof table !== 'string' || !isTableId(table) || table === this.state.id) throw new GameError('bad_value');
     t.next ??= { table, by };
   }

@@ -12,18 +12,23 @@ User id = `user.id` as a string; the name is `first_name last_name`, else `usern
 
 Server prerequisites are a verified bot token, `OWNER_TELEGRAM_ID` (one positive decimal Telegram user ID), and `APP_ORIGIN` (the Mini App's exact HTTPS origin without a path or trailing slash). Leave `DEV_AUTH` unset. Missing configuration, development login mode, changed ownership and tables predating the private access record fail closed. No automatic adoption or migration. No values are shipped here. Configure separately before a coordinated Worker and Mini App release. Never log request bodies, authorization headers or access responses at the edge.
 
-Only the signed owner creates or reopens tables and joins them without a code. Telegram group membership, link possession, roster membership and client role flags confer no rights. The link or number identifies the table. On first entry the guest supplies a separate personal code received directly from the owner. The first verified account to redeem it wins, so the owner must keep delivery private. There is no recipient verification before redemption.
+Only the configured Telegram owner creates, reopens, manages or ends a table. The invitation uses the bot's main or named Mini App with `startapp=<id>_<32 lowercase hex characters>` (43 characters, 128 random bits). Anyone who receives or forwards it can enter with a verified Telegram login. A table id, roster entry, group membership or client role flag alone grants nothing.
 
-Use `POST /tables/:id/access` with the exact configured Origin, the same Authorization header as creation and a JSON body. Responses use `Cache-Control: no-store` and origin-specific CORS. The access endpoint never accepts a code from a URL.
+Use `POST /tables/:id/access` with the exact configured Origin, the same Authorization header as creation and JSON. Responses use `Cache-Control: no-store` and origin-specific CORS. The table serializes management and admission. Invalid authentication gets 401 and denied actions get 403.
 
-| action | Request and result |
+| JSON body | Result |
 |---|---|
-| issue | Explicit owner action. Returns a random 128-bit hexadecimal code once, a table-local revocation reference and the pass list. The code is shown with its reference in a temporary dialog. Closing or hiding discards it. If delivery fails, list and revoke the unused reference before issuing again. |
-| list | Owner only. Each entry contains ref, expires and used. Up to 64 unexpired passes per table. |
-| revoke | Owner supplies ref. Cancels an unused code or terminates all sockets for that grant. |
-| redeem | Guest supplies code in the body. The table stores only a SHA-256 digest of the code. A serialized Durable Object transaction binds it once to the signed ID and schedules expiry. Five attempts per account per minute, with a table cap of 100 distinct attempting accounts per minute. Invalid attempts return 403, throttling returns 429. |
+| `{"action":"invite"}` | Owner retrieves the current `{link}` start parameter, creating one if absent. Only the owner's temporary dialog builds the full invitation for manual copying. |
+| `{"action":"disable"}` | Owner removes the current invitation. Existing identity grants, sockets and stacks are unaffected. |
+| `{"action":"replace"}` | Owner replaces the invitation atomically and receives the new `{link}`. |
+| `{"action":"join"}` | Guest launch. The server reads only the HMAC-verified `start_param` from initData and matches the current invitation of this table. Success binds this Telegram ID until game end. No secret is returned. |
+| `{"action":"finish","confirm":true}` | Owner only, between hands. A live hand, including a paused one, returns 409. Stops play, persists closure, removes the alarm and closes all sockets. Even the owner loses admission to that table. |
 
-The six-hour window starts at issuance. Reconnect uses signed initData alone until expiry or revocation. No code in Telegram links, browser storage, logs, state or chat frames. The server checks admission before join, commands, presence, broadcasts, chat history and turn notifications. The earliest active expiry shares the game alarm. Close 4004 terminates reconnect and hides the previous table. A new code for the same account restores its seat and current stack. Revocation does not kick, reset or freeze play. Normal timeouts, blinds and tournament rules continue. Already delivered data or messages cannot be recalled.
+The client checks metadata before connecting. Returning guests can use their existing identity grant even via a stale link. A disconnect, pause or individual showdown leaves the invitation valid. Normal game clocks and stack changes continue. A tournament final seals admission while existing users can reconnect to see results. A rematch starts a separate table with fresh access. Close 4004 stops automatic reconnect and hides the table.
+
+Existing #27 identity grants retain their ticket and original expiry. Entering with the shared link upgrades that identity through game end without invalidating active sockets. Unused codes cannot be redeemed. Tables without an access record stay inaccessible. No state reset or data conversion is required.
+
+The retrievable invitation lives in the private access record, separate from table state, history, notifications and shared frames. The app adds no invitation to its storage. Signed Telegram initData can itself contain the invitation. Keep the SDK session intact for reloads, use HTTPS/WSS, and exclude launch query strings (including `tgWebAppStartParam`), authentication headers, WebSocket greetings and private responses from logs and analytics. The app removes invitation launch fields from browser history after SDK initialization and uses a no-referrer policy. Initial hosting requests and Telegram's own storage are outside the app's control.
 
 History lists include only admitted tables. Rating, statistics and awards are scoped to that list (50 recent plus standing tables) and an optional admitted current table supplied as `table`. Hand sharing requires current access. Reopen copies the roster and settings but starts with fresh admissions. The optional group link has no authorization role.
 
@@ -31,7 +36,7 @@ History lists include only admitted tables. Rating, statistics and awards are sc
 
 | Request | Answer |
 |---|---|
-| `POST /tables`, header `Authorization: tma <initData>`, body `{ "variant": "omaha", "smallBlind": 5, "bigBlind": 10 }` (blinds default 1 / 2; whole numbers, 1 ≤ small ≤ big ≤ 1 000 000) | `201 { "id": "k3m9x2pq7a" }`. Only the configured owner may create (403 otherwise). The id is the invite link's `startapp` value. `variant`: `"holdem"` (default), `"omaha"` or `"shortdeck"`, see [Variants](#variants); fixed for the life of the table. Anything else: `400 { "error": "bad_variant" }`. |
+| `POST /tables`, header `Authorization: tma <initData>`, body `{ "variant": "omaha", "smallBlind": 5, "bigBlind": 10 }` (blinds default 1 / 2; whole numbers, 1 ≤ small ≤ big ≤ 1 000 000) | `201 { "id": "k3m9x2pq7a" }`. Only the configured owner may create (403 otherwise). The id routes returning users only. `variant`: `"holdem"` (default), `"omaha"` or `"shortdeck"`, see [Variants](#variants); fixed for the life of the table. Anything else: `400 { "error": "bad_variant" }`. |
 | `POST /tables` with `{ "tournament": { … } }` | A tournament table, see [Tournament](#tournament). `variant` works the same; `smallBlind` / `bigBlind` are ignored, the first level sets them. Bad settings: `400 { "error": "bad_tournament" }`. |
 | `GET /tables/:id` | `200 { id, mode, variant, smallBlind, bigBlind, seated, maxSeats, tournament }`, or 401 without signed authorization, 403 without access. `mode` is `"cash"` or `"tournament"`; `tournament` is `null` for cash, else `{ status: "registering" \| "running" \| "finished", startingStack, entrants }` (`entrants` = seated players while registering). |
 | `GET /tables/:id/ws` with `Upgrade: websocket` | the table's socket, see below. `404` for an unknown table. |
@@ -279,7 +284,7 @@ A new level applies from the next hand; a hand in progress keeps its blinds and 
 | `issue`, `blinds`, `bomb` | `cash_only`. Nobody gets chips other than the starting stack; there are no rebuys. |
 | `take` | `cash_only`. |
 | `kick` | Removes a spectator, or a registered player before the start. A seated player after the start: `cash_only`. |
-| `{"t":"rematch","table":"<id>"}` | Any entrant, after the end. Points everyone at the next tournament: the client creates the table with `POST /tables` first, then sends its id here. The first one sent stays, later ones are ignored. `not_finished` before the end, `forbidden` for someone who did not play, `bad_value` for a malformed id or this table's own; `tournament_only` at a cash table. |
+| `{"t":"rematch","table":"<id>"}` | Owner only, after the end. Points everyone at the next tournament: the client creates the table with `POST /tables` first, then sends its id here. The first one sent stays, later ones are ignored. `not_finished` before the end, `forbidden` for any other user, `bad_value` for a malformed id or this table's own; `tournament_only` at a cash table. |
 | anything else after the end | `tournament_over`. The table only shows the results. |
 
 ### Eliminations and the end

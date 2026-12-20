@@ -616,7 +616,7 @@ describe('protocol', () => {
     expect(viewer.last.smallBlind).toBe(5);
   });
 
-  it('final standings carry photos; after the end any entrant can point the table at a new one, the first wins', () => {
+  it('final standings carry photos; after the end only the owner can point the table at a new one, the first wins', () => {
     const decks = [deckFor(['AsAh', '7c2d'], 'AdAc5h9sJd')];
     const room = new Room(createTable({ id: 'abcdefghjk', creatorId: CREATOR, creatorName: 'Host', smallBlind: 1, bigBlind: 2, now: 0, tournament: config() }), rigged(decks));
     const clients = ['c', 'a', 's'].map((id) => new Client(id));
@@ -634,12 +634,13 @@ describe('protocol', () => {
     expect(clients[2]!.last.tournament!.next).toBeNull();
 
     expect(room.command('s', '{"t":"rematch","table":"mnpqrstuvw"}', 3)).toBe('forbidden');
-    expect(room.command('a', '{"t":"rematch","table":"nope"}', 3)).toBe('bad_value');
-    expect(room.command('a', '{"t":"rematch","table":"abcdefghjk"}', 3)).toBe('bad_value');
-    expect(room.command('a', '{"t":"rematch","table":"mnpqrstuvw"}', 3)).toBeNull();
+    expect(room.command('c', '{"t":"rematch","table":"nope"}', 3)).toBe('bad_value');
+    expect(room.command('c', '{"t":"rematch","table":"abcdefghjk"}', 3)).toBe('bad_value');
+    expect(room.command('a', '{"t":"rematch","table":"mnpqrstuvw"}', 3)).toBe('forbidden');
+    expect(room.command('c', '{"t":"rematch","table":"mnpqrstuvw"}', 3)).toBeNull();
     expect(room.command('c', '{"t":"rematch","table":"zzzzzzzzzz"}', 3)).toBeNull();
     room.broadcast(clients);
-    for (const c of clients) expect(c.last.tournament!.next).toEqual({ table: 'mnpqrstuvw', by: 'a' });
+    for (const c of clients) expect(c.last.tournament!.next).toEqual({ table: 'mnpqrstuvw', by: 'c' });
 
     const cash = new Room(createTable({ id: 'y', creatorId: CREATOR, creatorName: 'Host', smallBlind: 5, bigBlind: 10, now: 0 }), seeded(1));
     expect(cash.command(CREATOR, '{"t":"rematch","table":"mnpqrstuvw"}', 0)).toBe('tournament_only');

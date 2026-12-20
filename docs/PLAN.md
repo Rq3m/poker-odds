@@ -34,7 +34,7 @@ Only Sergey uses it. No real money features, no poker-site integration, no scree
 
 Multiplayer Texas Hold'em inside the same Mini App. Virtual chips only: no money, no buying or withdrawing chips.
 
-- Up to 9 players per table; join by invite link (Mini App `startapp` parameter). Players are identified by their Telegram account (`initData` checked on the server), no registration.
+- Up to 9 players per table; join via the [shared invitation](../server/PROTOCOL.md#private-table-access) in signed Telegram launch data. Players are identified by their Telegram account (`initData` checked on the server), no registration.
 - Server-authoritative: the server shuffles and deals, each client receives only its own hole cards. Betting, main and side pots, showdown with our evaluator.
 - Chips: only the table creator can issue chips to players. No free rebuys.
 - Blinds set by the creator. Turn timer 30 s, auto-fold (auto-check when checking is free).
@@ -46,7 +46,7 @@ Slices:
 
 9. Done: game server: Worker + Durable Object, table state machine, dealing, betting, side pots, showdown, chips issued by the creator, initData auth. Runs locally with `wrangler dev`; heavy tests incl. all-ins and side pots.
 10. Done: table UI in the Mini App: lobby, create table, invite link, seats, «Фолд · Чек/Колл · Рейз», timer, helper, chip issuing for the creator.
-11. Done (2026-12-08): server at `poker-server.rq3m-poker.workers.dev`, bot token as a Cloudflare secret, bot's main Mini App set in BotFather, invites `t.me/TERN_TUAPSE_BOT?startapp=<table>`. First test with friends: works, but feels static and jerky.
+11. Done (2026-12-08): server at `poker-server.rq3m-poker.workers.dev`, bot token as a Cloudflare secret, bot's main Mini App set in BotFather, original table-number links (now for returning players only). First test with friends: works, but feels static and jerky.
 12. Done (server; UI pending): tournament: equal stacks, rising blinds, play to the last player, final standings.
 
 ## Online, round 2 (agreed 2026-12-08, from Sergey's two surveys)

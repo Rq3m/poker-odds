@@ -89,6 +89,7 @@ async function access(request: Request, env: Env, path: string) {
   if (!user) return reply({}, 401);
   const body = await request.json<Record<string, unknown>>().catch(() => null);
   if (!body || typeof body !== 'object') return reply({}, 400);
-  const result = await env.TABLES.get(env.TABLES.idFromName(match[1]!)).manage(user.id, body);
-  return reply(result, result.error === 'slow_down' ? 429 : result.error ? 403 : 200);
+  const start = new URLSearchParams(auth.slice(4)).get('start_param');
+  const result = await env.TABLES.get(env.TABLES.idFromName(match[1]!)).manage(user.id, body, start);
+  return reply(result, result.error === 'in_hand' ? 409 : result.error ? 403 : 200);
 }
