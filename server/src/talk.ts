@@ -41,6 +41,8 @@ export function cleanText(raw: unknown): string {
   if (typeof raw !== 'string') throw new GameError('bad_text');
   const text = raw.replace(/[\s\p{Cc}]+/gu, ' ').trim();
   const length = [...text].length;
+  // A pasted table invitation must never become shared chat history.
+  if (/[a-z0-9]{10}_[a-f0-9]{32}/i.test(text)) throw new GameError('bad_text');
   if (length < 1 || length > CHAT_MAX) throw new GameError('bad_text');
   return text;
 }

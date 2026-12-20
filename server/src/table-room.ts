@@ -56,13 +56,30 @@ export class TableRoom extends DurableObject<Env> {
     return !!this.ticket(user);
   }
 
-  async manage(user: string, body: Record<string, unknown>) {
+  async manage(user: string, body: Record<string, unknown>, start?: string | null) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const current = this.configured();
-      if (!current) return { error: 'denied' };
+      const room = this.room;
+      if (!room || !current || current.closed || room.state.tournament?.status === 'finished')
+        return { error: 'denied' };
+      if (body.action === 'finish') {
+        if (user !== current.owner || body.confirm !== true) return { error: 'denied' };
+        if (room.state.hand) return { error: 'in_hand' };
+        room.table.pause(user, Date.now());
+        room.state.nextHandAt = room.state.waitUntil = null;
+        current.closed = true;
+        delete current.link;
+        await this.ctx.storage.transaction(async tx => {
+          await tx.put(KEY, room.state);
+          await tx.put('access', current);
+          await tx.deleteAlarm();
+        });
+        for (const ws of this.ctx.getWebSockets()) this.deny(ws);
+        return { ok: true };
+      }
       const next = structuredClone(current);
-      const result = await change(next, user, body);
-      // Persist consumption and identity binding as one record before releasing the gate.
+      const result = change(next, room.state.id, user, body.action, start);
+      if (result.error) return result;
       await this.ctx.storage.transaction(async tx => {
         await tx.put('access', next);
         await this.schedule(Date.now(), tx, next);
@@ -78,6 +95,7 @@ export class TableRoom extends DurableObject<Env> {
     storage: Pick<DurableObjectStorage, 'setAlarm' | 'deleteAlarm'> = this.ctx.storage,
     access = this.access,
   ) {
+    if (access?.closed) return storage.deleteAlarm();
     const wake = this.room!.table.nextWake(now);
     const expiries = access?.passes.filter(p => p.user).map(p => p.expires) ?? [];
     const next = Math.min(wake ?? Infinity, ...expiries);
@@ -102,7 +120,9 @@ export class TableRoom extends DurableObject<Env> {
       const state = await ctx.storage.get<TableState>(KEY);
       this.access = await ctx.storage.get<Access>('access') ?? null;
       if (state) this.room = this.open(restore(state));
-      this.connections();
+      if (this.access?.closed) {
+        for (const ws of ctx.getWebSockets()) this.deny(ws);
+      } else this.connections();
     });
   }
 
@@ -129,7 +149,7 @@ export class TableRoom extends DurableObject<Env> {
     if (this.room) throw new Error('table exists');
     this.room = this.open(createTable({ ...init, now: Date.now() }));
     if (init.seed) plant(this.room.table, init.seed);
-    this.access = { owner: init.creatorId, passes: [], serial: 0, attempts: {}, minute: 0 };
+    this.access = { owner: init.creatorId, passes: [] };
     await this.ctx.storage.put({ [KEY]: this.room.state, access: this.access });
     this.recorder!.opened(this.room.state);
   }
@@ -163,7 +183,8 @@ export class TableRoom extends DurableObject<Env> {
     }
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({} satisfies Attachment);
+    if (this.access?.closed) this.deny(server);
+    else server.serializeAttachment({} satisfies Attachment);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -246,7 +267,7 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
-    if (!this.room) return;
+    if (!this.room || this.access?.closed) return;
     const now = Date.now();
     if (this.access?.passes.some(p => p.expires <= now)) {
       this.access.passes = this.access.passes.filter(p => p.expires > now);
@@ -257,7 +278,7 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   private async gone(ws: WebSocket): Promise<void> {
-    if (!this.room) return;
+    if (!this.room || this.access?.closed) return;
     this.room.touch();
     await this.commit(Date.now(), ws);
   }
@@ -295,7 +316,10 @@ export class TableRoom extends DurableObject<Env> {
   private async commit(now: number, except?: WebSocket): Promise<void> {
     const room = this.room!;
     const notice = room.table.turnNotice(this.presence(except).visible, now);
-    await this.ctx.storage.put(KEY, room.state);
+    if (room.state.tournament?.status === 'finished' && this.access?.link) {
+      delete this.access.link;
+      await this.ctx.storage.put({ [KEY]: room.state, access: this.access });
+    } else await this.ctx.storage.put(KEY, room.state);
     await this.schedule(now);
     room.flush(this.peers(except));
     for (const id of room.kicked.splice(0)) {

@@ -154,7 +154,7 @@ export function mountMemory(d: MemoryDeps): Memory {
       const res = await fetch(`${d.server}${path}`, {
         ...init,
         headers: { Authorization: auth, ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
-        signal: ctrl.signal,
+        signal: ctrl.signal, redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
       });
       const body: unknown = await res.json().catch(() => null);
       if (res.ok) return { ok: true, body };

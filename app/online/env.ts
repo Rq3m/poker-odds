@@ -52,8 +52,11 @@ export function readEnv(): OnlineEnv {
   };
 }
 
-/** Table the app was opened for: Telegram `start_param` from an invite link, or `?table=` in a browser. */
-export function startTable(): string | null {
-  const id = window.Telegram?.WebApp?.initDataUnsafe?.start_param ?? params().get('table') ?? '';
-  return isTableId(id) ? id : null;
+// This is only a routing hint. The Worker independently verifies the signed start_param.
+export function launchTable(): { id: string; invited: boolean } | null {
+  const tg = window.Telegram?.WebApp;
+  const start = tg?.initDataUnsafe?.start_param ?? new URLSearchParams(tg?.initData).get('start_param');
+  const match = start && /^([a-z0-9]{10})_[a-f0-9]{32}$/.exec(start);
+  const id = match ? match[1]! : start ?? params().get('table') ?? '';
+  return isTableId(id) ? { id, invited: !!match } : null;
 }

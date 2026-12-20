@@ -30,7 +30,7 @@ import {
 } from './stats.ts';
 import { mountTrainer } from './trainer-view.ts';
 import { setupFullscreen } from './fullscreen.ts';
-import { startTable } from './online/env.ts';
+import { launchTable } from './online/env.ts';
 import type { OnlineApi } from './online/view.ts';
 import type { Request, Response, Versus } from './worker.ts';
 
@@ -1451,11 +1451,23 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 renderSound();
 render();
 recalc();
-const invitation = startTable();
+const invitation = launchTable();
+// The SDK has already read the signed launch data. Preserve its own session
+// cache for reloads. Only remove invitation-bearing fields from the visible URL.
+if (invitation?.invited) {
+  const url = new URL(window.location.href);
+  const hash = new URLSearchParams(url.hash.slice(1));
+  for (const key of ['tgWebAppStartParam', 'startapp', 'tgWebAppData']) {
+    hash.delete(key);
+    url.searchParams.delete(key);
+  }
+  url.hash = hash.toString();
+  window.history.replaceState(window.history.state, '', url);
+}
 const browserOnly = !import.meta.env.DEV && !tg?.initData;
 if (browserOnly) {
   calcSeen = true;
   $('open-online').classList.add('telegram');
   $('open-online').setAttribute('aria-label', 'Игра с друзьями в Telegram');
 }
-if (!browserOnly || invitation) void openOnline(invitation);
+if (!browserOnly || invitation) void openOnline(invitation?.id);

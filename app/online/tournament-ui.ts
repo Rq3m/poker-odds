@@ -494,10 +494,9 @@ export function mountTournament(deps: TournamentDeps): TournamentUi {
         return `<li class="${x.userId === me ? 'me' : ''}"><span class="place">${x.place}</span><span class="ava sm">${avatar(x.userId, x.name, x.photo)}</span><span class="who"><b>${esc(x.name)}${x.userId === me ? ' <em>ты</em>' : ''}</b><small>${how}</small></span></li>`;
       })
       .join('');
-    const played = tv.standings.some((x) => x.userId === me);
     const next = tv.next;
     const lead = next && next.by !== me ? `<p class="note">${esc(nameOf(t, next.by))} собирает новый турнир — с теми же блайндами и стеком</p>` : '';
-    const again = (played && t.you.isCreator) || next ? `<button class="cta wide" type="button" data-t="again" ${wantNext ? 'disabled' : ''}>${wantNext ? 'Создаю…' : 'Ещё турнир'}</button>` : '';
+    const again = t.you.isCreator ? `<button class="cta wide" type="button" data-t="again" ${wantNext ? 'disabled' : ''}>${wantNext ? 'Создаю…' : 'Ещё турнир'}</button>` : '';
     return `<div class="tscrim"></div>
       <section class="tpod" role="dialog" aria-modal="true" aria-labelledby="tpod-title">
         <header><small>Турнир окончен</small><h3 id="tpod-title">${title}</h3><p>${meta}</p></header>
@@ -590,7 +589,7 @@ export function mountTournament(deps: TournamentDeps): TournamentUi {
   async function again(): Promise<void> {
     const t = last;
     const tv = t?.tournament;
-    if (!t || !tv || wantNext) return;
+    if (!t || !tv || !t.you.isCreator || wantNext) return;
     if (tv.next) return deps.enter(tv.next.table);
     wantNext = true;
     deps.render();

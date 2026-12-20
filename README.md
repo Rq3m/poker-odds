@@ -50,6 +50,10 @@ npm run typecheck
 npm run smoke
 ```
 
+The owner opens **Пригласить друзей** and copies one private Telegram invitation for the whole table. Send it manually only to people you trust. Anyone with the link can join after Telegram authentication. **Отключить ссылку** and **Создать новую ссылку** stop new arrivals via the old link. Existing guests keep their place and current stack when returning by Telegram identity. The table number is for return visits only.
+
+Use **Завершить стол** between hands and confirm to end play for everyone. To keep the next deal from starting, pause between hands. A paused hand must be resumed and completed first. Tournament results remain available to admitted players after the final. Configure the client with `VITE_SERVER_URL`, `VITE_TG_BOT` and optionally `VITE_TG_APP` for a named Mini App. See the private access protocol below for server settings and log exclusions.
+
 The smoke suite starts a disposable loopback Worker with synthetic signed Mini App users and in-memory storage. Outbound calls are blocked. No external server, account, environment file or Telegram client is needed. The former smoke flow using fake dev logins against a running server is retired. Leave `DEV_AUTH` unset. Enabling it locks private tables. The same suite exercises the original cash, tournament, rules, variants, chat and history scenarios after admission.
 
 From the repository root, `node test/private-access.mjs` and `node test/menu-back.mjs` use local Playwright Chromium and WebKit with intercepted requests and simulated Telegram events. Set `PLAYWRIGHT_MODULE` to an installed playwright-core entry if needed. These are browser checks. Real Telegram and device acceptance remain separate.
