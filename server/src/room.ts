@@ -1,3 +1,4 @@
+import { MAX_WIRE } from './voice.ts';
 import { GameError } from './errors.ts';
 import type { ActionKind } from './hand.ts';
 import type { Random } from './random.ts';
@@ -17,7 +18,7 @@ const ACTIONS: readonly string[] = ['fold', 'check', 'call', 'bet', 'raise', 'al
 export type Message = Record<string, unknown> & { t: string };
 
 export function parseMessage(raw: unknown): Message {
-  if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) throw new GameError('bad_message');
+  if (typeof raw !== 'string' || raw.length > MAX_WIRE) throw new GameError('bad_message');
   let msg: unknown;
   try {
     msg = JSON.parse(raw);
@@ -27,6 +28,7 @@ export function parseMessage(raw: unknown): Message {
   if (typeof msg !== 'object' || msg === null || typeof (msg as Message).t !== 'string') {
     throw new GameError('bad_message');
   }
+  if (raw.length > MAX_MESSAGE && (msg as Message).t !== 'voice') throw new GameError('bad_message');
   return msg as Message;
 }
 
@@ -77,6 +79,7 @@ export class Room {
   private run(userId: string, m: Message, now: number, online?: ReadonlySet<string>): void {
     const talk = this.talk;
     switch (m.t) {
+      case 'voice': return this.emit(talk.voice(userId, m.format, m.data, now));
       case 'chat':
         return this.emit(talk.chat(userId, m.text, now));
       case 'phrase':
@@ -93,6 +96,14 @@ export class Room {
   private play(userId: string, m: Message, now: number, online?: ReadonlySet<string>): void {
     const t = this.table;
     switch (m.t) {
+      case 'portrait': {
+        const member = t.state.members[userId];
+        if (!member || member.kicked) throw new GameError('not_a_member');
+        if (typeof m.index !== 'number' || !Number.isInteger(m.index) || m.index < 0 || m.index >= 30)
+          throw new GameError('bad_value');
+        member.portrait = m.index;
+        return;
+      }
       case 'sit':
         return t.sit(userId, m.seat, now);
       case 'leave':

@@ -6,6 +6,7 @@ export type Street = 'preflop' | 'flop' | 'turn' | 'river';
 export type ActionKind = 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin';
 
 export interface SeatView {
+  portrait?: number;
   userId: string;
   name: string;
   /** Telegram profile photo, null when there is none. */
@@ -219,6 +220,7 @@ export type TalkFrame =
   | { t: 'throw'; from: string; to: string; item: string; at: number };
 
 export type ServerFrame =
+  | { t: 'voice'; from: string; data: string }
   | { t: 'welcome'; userId: string; name: string }
   | { t: 'state'; table: TableView }
   | { t: 'error'; code: string }
@@ -229,6 +231,7 @@ export type ServerFrame =
 export type ClientFrame =
   | { t: 'hello'; initData: string }
   | { t: 'ping' }
+  | { t: 'portrait'; index: number }
   | { t: 'sit'; seat: number }
   | { t: 'leave' }
   | { t: 'sitOut' }
@@ -249,6 +252,7 @@ export type ClientFrame =
   | { t: 'kick'; userId: string }
   | { t: 'take'; userId: string; amount: number }
   | { t: 'visible'; on: boolean }
+  | { t: 'voice'; format: string; data: string }
   | { t: 'chat'; text: string }
   | { t: 'phrase'; id: string }
   | { t: 'react'; emoji: string }
@@ -274,6 +278,7 @@ function isLine(x: unknown): x is ChatLine {
   return typeof l.id === 'number' && typeof l.userId === 'string' && typeof l.name === 'string' && typeof l.text === 'string';
 }
 
+import { validVoice } from '../../server/src/voice.ts';
 export function parseFrame(raw: unknown): ServerFrame | null {
   if (typeof raw !== 'string') return null;
   let msg: unknown;
@@ -295,6 +300,8 @@ export function parseFrame(raw: unknown): ServerFrame | null {
       return { t: 'pong' };
     case 'kicked':
       return { t: 'kicked' };
+    case 'voice':
+      return typeof m.from === 'string' && validVoice(m.format, m.data) ? { t: 'voice', from: m.from, data: m.data } : null;
     case 'chat':
       return Array.isArray(m.lines) ? { t: 'chat', lines: m.lines.filter(isLine).map((l) => ({ ...l, phrase: typeof l.phrase === 'string' ? l.phrase : null })) } : null;
     case 'reaction':

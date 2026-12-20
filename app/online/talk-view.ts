@@ -93,7 +93,7 @@ export function mountTalk(kit: Kit): TalkUi {
     if (desktop.matches && kit.sheet() === 'chat') return kit.closeSheet();
     kit.redraw();
   });
-  const pinned = () => !!panel && desktop.matches && kit.sheet() !== 'chat';
+  const pinned = () => !!panel && !kit.root.classList.contains("immersive") && desktop.matches && kit.sheet() !== 'chat';
   const chatOpen = () => kit.sheet() === 'chat' || (pinned() && !kit.root.hidden && !kit.sheet());
 
   /* ---------- effects ---------- */
@@ -295,7 +295,7 @@ export function mountTalk(kit: Kit): TalkUi {
         const cont = prev?.userId === l.userId && l.at - prev.at < 120_000;
         prev = l;
         return `<li class="${mine ? 'me' : ''}${cont ? ' cont' : ''}${l.phrase ? ' phrase' : ''}">
-          ${mine || cont ? '' : `<span class="ava xs">${avatar(l.userId, l.name, photoOf(t, l.userId))}</span>`}
+          ${mine || cont ? '' : `<span class="ava xs">${avatar(l.userId, l.name, photoOf(t, l.userId), t.seats.find(s=>s?.userId===l.userId)?.portrait)}</span>`}
           <div class="msg">${mine || cont ? '' : `<b>${esc(l.name)}</b>`}<p>${esc(l.text)}<small>${fmtTime(l.at)}</small></p></div>
         </li>`;
       })
@@ -322,7 +322,7 @@ export function mountTalk(kit: Kit): TalkUi {
     return `<div class="chatlog" data-chat-log>${logHtml(t)}</div>
       <div class="phrases strip">${phrases}</div>
       <div class="joinrow say">
-        <label class="fld"><input data-talk-draft maxlength="${CHAT_MAX}" autocomplete="off" enterkeyhint="send" placeholder="Сообщение" value="${esc(draft)}" /></label>
+        <button type="button" data-do="voice" aria-label="Голосовые сообщения">◉</button><label class="fld"><input data-talk-draft maxlength="${CHAT_MAX}" autocomplete="off" enterkeyhint="send" placeholder="Сообщение" value="${esc(draft)}" /></label>
         <button class="cta" type="button" data-do="t-send" aria-label="Отправить">Отправить</button>
       </div>
       <p class="note slow" data-talk-wait aria-live="polite"></p>`;

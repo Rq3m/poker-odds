@@ -86,6 +86,7 @@ it.each(['expiry', 'revoke', 'legacy'])('checks hibernated sockets and suppresse
   }
   expect(ws.close).toHaveBeenCalledWith(4004, 'access_required');
   await room.webSocketMessage(ws, JSON.stringify({ t: 'chat', text: 'blocked' }));
+  await room.webSocketMessage(ws, JSON.stringify({ t:'voice',format:'audio/pcm;rate=16000;channels=1;format=u8',data:btoa('x'.repeat(4000)) }));
   expect(ws.send).not.toHaveBeenCalled();
   expect(await room.allowed('2')).toBe(false);
   await room.notify('2');

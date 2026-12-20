@@ -70,6 +70,7 @@ export function localProfile(store: { read(key: string): string | null; write(ke
       const cards = t.you.hole;
       if (t.hand && cards?.length === (t.variant === 'omaha' ? 4 : 2)) pending = { id: t.hand.id, start: startClass(cards) };
     },
+    wins: () => rows.filter(s=>s.win).length,
     view(omaha: boolean) {
       const freq = new Map<string, number>();
       for (const { start } of rows) if (start) freq.set(start, (freq.get(start) ?? 0) + 1);

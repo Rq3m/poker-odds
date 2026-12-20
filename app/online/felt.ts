@@ -58,6 +58,12 @@ const WIDE: [number, number, number, number][] = [
   [67, 10, 62, 29], [88, 24, 76, 36], [92, 59, 80, 56], [77, 84, 69, 66],
 ];
 
+// On a short, narrow felt leave room for the chat and sit-out buttons in the corners.
+const SHORT: typeof WIDE = [
+  [50, 87, 50, 69], [27, 84, 31, 66], [8, 59, 20, 56], [12, 24, 24, 33], [33, 10, 41, 25],
+  [67, 10, 59, 25], [88, 24, 76, 33], [92, 59, 80, 56], [73, 84, 69, 66],
+];
+
 const PACE = { deal: 460, dealGap: 115, chip: 480, collect: 560, board: 560, flip: 480, payout: 720, bomb: 1500 };
 /** Slower turn and river, with pauses fitted to the actual deadline. */
 const RUNOUT = { board: 650, flip: 620 };
@@ -79,7 +85,7 @@ const SEAT = `
   <div class="pod">
     <svg class="ring" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" /></svg>
     <span class="ava"></span>
-    <span class="hold"><span class="tilt">${CARD}</span><span class="tilt">${CARD}</span></span>
+    <span class="hold" data-n="2"><span class="tilt">${CARD}</span><span class="tilt">${CARD}</span></span>
     <b class="odds"></b>
   </div>
   <div class="tag"><b class="nm"></b><span class="ck"></span></div>
@@ -188,11 +194,14 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
   function layout(): void {
     const w = el.clientWidth;
     const h = el.clientHeight;
-    const next = w > h * 1.15 ? WIDE : w <= 520 ? COMPACT : TALL;
+    // The raise panel shortens the felt without adding space beside the board.
+    const wide = w > h * 1.15;
+    const next = w <= 520 ? (wide ? SHORT : COMPACT) : (wide ? WIDE : TALL);
+    el.classList.toggle('tight-bets', next === WIDE && w < 740);
     if (next === positions) return placeDealer();
     positions = next;
-    el.dataset.shape = next === WIDE ? 'wide' : 'tall';
-    el.classList.toggle('compact', next === COMPACT);
+    el.dataset.shape = wide ? 'wide' : 'tall';
+    el.classList.toggle('compact', w <= 520);
     positions.forEach(([sx, sy, bx, by], at) => {
       seats[at]!.style.cssText = `--x:${sx}%;--y:${sy}%`;
       seats[at]!.dataset.side = sx > 55 ? 'r' : 'l';
@@ -289,7 +298,7 @@ export function mountFelt(el: HTMLElement, deps: FeltDeps): Felt {
           .filter(Boolean)
           .join(' '),
       );
-      put(q('.ava', node), avatar(s.userId, s.name, s.photo));
+      put(q('.ava', node), avatar(s.userId, s.name, s.photo, s.portrait));
       const hold = q('.hold', node);
       if (hold.childElementCount !== cards) {
         hold.innerHTML = `<span class="tilt">${CARD}</span>`.repeat(cards);

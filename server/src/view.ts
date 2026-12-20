@@ -9,6 +9,7 @@ export const cardCode = (c: Card): string => '23456789TJQKA'[rankOf(c)]! + 'cdhs
 const codes = (cards: readonly Card[]): string[] => cards.map(cardCode);
 
 export interface SeatView {
+  portrait?: number;
   userId: string;
   name: string;
   photo: string | null;
@@ -172,6 +173,7 @@ export function viewFor(s: TableState, userId: string, online: ReadonlySet<strin
         userId: id,
         name: m.name,
         photo: m.photo ?? null,
+        portrait: m.portrait,
         chips: chipsOf(id),
         online: online.has(id),
         sittingOut: m.sittingOut,

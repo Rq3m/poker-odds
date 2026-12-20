@@ -61,6 +61,7 @@ export interface MemoryDeps {
 export interface Memory {
   lobby(): string;
   /** «Мои столы» has something to show, so the lobby can drop its plain «back to the table» button. */
+  wins(): number;
   canCreate(): boolean;
   hasTables(): boolean;
   view(name: MemorySheet, t: TableView | null): string;
@@ -751,6 +752,7 @@ export function mountMemory(d: MemoryDeps): Memory {
 
   return {
     lobby,
+    wins: () => profile.wins(),
     canCreate: () => canCreate && tables.status === 'ok',
     hasTables: () => !!tables.data?.length,
     view(name, t) {

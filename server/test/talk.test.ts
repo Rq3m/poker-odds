@@ -112,3 +112,25 @@ it('charges gifts to the same burst budget as throws', () => {
   for (let i = 0; i < TALK_BURST; i++) expect(h.send('a', { t: 'throw', item: 'duck', to: 'c' })).toBeNull();
   expect(h.send('a', { t: 'throw', item: 'egg', to: 'c' })).toBe('rate_limited');
 });
+
+import { FORMAT, LIMIT } from '../src/voice.ts';
+it('voice is seated, bounded, transient and attributed by server', () => {
+  const {h, clients} = table();
+  const clip = { t:'voice', format:FORMAT, data:btoa('x'.repeat(LIMIT)) };
+  expect(h.send('s',clip)).toBe('not_seated');
+  for (const bad of [{format:'audio/mp3'}, {data:'!!!!'}, {data:btoa('x'.repeat(LIMIT+1))}])
+    expect(h.send('a',{...clip,...bad})).toBe('bad_voice');
+  expect(h.send('a',{...clip,from:'c'})).toBeNull();
+  for (const c of clients) expect(c.frames('voice').at(-1)).toEqual({...clip,from:'a'});
+  expect(JSON.stringify(h.room.state)).not.toContain(clip.data);
+  expect(h.room.chatLog()).not.toContain(clip.data);
+});
+it('publishes only the selected portrait of the authenticated member',()=>{
+  const {h,clients}=table();
+  expect(h.send('a',{t:'portrait',index:29,userId:'c'})).toBeNull();
+  for (const peer of clients) {
+    expect(peer.last.seats[1]?.portrait).toBe(29);
+    expect(peer.last.seats[0]?.portrait).toBeUndefined();
+  }
+  for(const index of [-1,30,1.5,'1']) expect(h.send('a',{t:'portrait',index})).toBe('bad_value');
+});

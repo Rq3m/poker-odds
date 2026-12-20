@@ -384,3 +384,18 @@ Each is stored once per player, with the first hand that earned it.
 | `bad_beat` | Бэд-бит | Wins nothing after an all-in where the player's equity, when the betting closed with cards still to come, was 90% or more. |
 
 A made hand counts on a full board, on either board of a run twice. The hands and the funny ones need every hole card shown, at showdown or later with `show`, so an award never tells what a mucked hand was.
+
+### Локальный прототип Тёрн
+
+После проверки допуска сервер принимает `{t:"portrait",index}` с целым индексом от 0 до 29.
+Меняется только портрет отправителя за этим столом. Индекс передаётся в поле
+`portrait` занятого места, без изменения старых записей.
+
+Голос отправляется вручную кадром `{t:"voice",format,data}`. Формат
+`audio/pcm;rate=16000;channels=1;format=u8`, data — base64 сырых отсчётов
+длиной от 3200 до 128000 байт (0,2–8 секунд). Только этот тип допускает
+расширенный кадр до 170796 символов. Отправитель должен занимать место.
+Сервер проверяет текущий допуск, формат, размер и общий лимит чата,
+сам подставляет `from` и передаёт сообщение подключённым участникам,
+включая зрителей с допуском. Голос не попадает в историю или состояние стола.
+Клиент держит до пяти последних записей в памяти до разрыва связи или выхода.

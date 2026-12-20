@@ -1,5 +1,7 @@
 import { winningFives } from './winners.ts';
-import { replayBody } from './replay.ts';
+import { voicePanel } from './voice.ts';
+import '../tern.css';
+import { replayBody, replayFrames } from './replay.ts';
 import { fromCode } from '../../src/engine/cards.ts';
 import type { Query } from '../../src/engine/parser.ts';
 import { DEFAULT_STYLE } from '../../src/engine/ranges.ts';
@@ -513,7 +515,19 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     await join(id);
   }
 
+  root.classList.toggle('night',host.read('tern-night')==='1');
+  let replayTimer = 0;
+  function pauseReplay() {
+    clearInterval(replayTimer);
+    replayTimer = 0;
+  }
+  const voice = voicePanel(root, frame => !!os?.table && os.table.id===os.tableId && os.table.you.seat!==null && os.phase==='open' && !!conn?.send(frame), flash);
+  tg()?.onEvent?.('deactivated', voice.reset);
+  window.addEventListener('pagehide', voice.reset);
   function disconnect(): void {
+    voice.reset();
+    pauseReplay();
+    root.classList.remove('immersive');
     invalidateSecret();
     passes = [];
     pendingTable = '';
@@ -548,6 +562,13 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   function dispatch(e: OnlineEvent): void {
     if (!os) return;
     if (e.type === 'closed' && e.code === 4004) return requirePass(os.tableId);
+    if (e.type === 'closed') voice.reset();
+    if (e.type === 'frame' && e.frame.t === 'voice') {
+      const clip = e.frame;
+      const sender = os.table?.members.find(m=>m.userId===clip.from);
+      if (sender && opened && os.phase==='open') voice.receive(sender.name,clip.data);
+      return;
+    }
     const before = os;
     os = reduce(os, e);
     if ((os.phase === 'unauthorized' || os.phase === 'kicked') && before.phase !== os.phase) {
@@ -571,6 +592,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     if (!t || e.type !== 'frame' || e.frame.t !== 'state') return render();
     const steps = seen && seen.id === t.id && before.phase === 'open' && !document.hidden ? stepsBetween(seen, t) : [];
     const prev = seen;
+    if (prev && (prev.id !== t.id || prev.you.userId !== t.you.userId || prev.you.seat !== t.you.seat)) voice.reset();
     seen = t;
     onState(t);
     tour.onState(prev, t);
@@ -649,6 +671,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   function render(): void {
     if (!opened) return;
     const t = shown();
+    if (sheet !== 'replay') pauseReplay();
+    const wins = t ? memory.wins() : 0;
+    root.dataset.reward = wins >= 5 ? 'star' : wins ? 'first' : '';
     feltEl.style.display = t ? '' : 'none';
     root.dataset.screen = notice ? 'notice' : os ? (t ? 'table' : 'loading') : 'lobby';
     root.dataset.link = os?.phase ?? 'none';
@@ -679,6 +704,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const views: Record<Exclude<Sheet, MemorySheet>, () => string> = {
       replay: () => `<section class="sheet osheet" role="dialog" aria-modal="true">
         ${sheetHead('replay-title', 'Повтор №' + replayId, 'Только открытые карты')}
+        <button class="link" data-do="playback">${replayTimer?'Пауза':'▶ Смотреть'}</button>
         ${replayBody(t!, replayStep)}</section>`,
       invite: () => inviteView(t!),
       table: () => tableSheetView(t!),
@@ -702,7 +728,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const sound = `<button class="ib" type="button" data-do="sound" aria-pressed="${look.sound}" aria-label="${look.sound ? 'Выключить звук' : 'Включить звук'}"><svg><use href="#i-${look.sound ? 'sound' : 'mute'}" /></svg></button>`;
     if (!t) {
       const dev = env.devName ? `<span class="devme">dev: ${esc(env.devName)}</span>` : '';
-      return `${calc}<h2>Покер</h2>${dev}${sound}`;
+      return `${calc}<h2>ТЁРН</h2><button class="ib" data-do="night" aria-label="Ночная тема">◐</button>${dev}${sound}`;
     }
     const seated = t.seats.filter(Boolean).length;
     const who = variantBadge(t) || `${seated} ${playersWord(seated)} · `;
@@ -760,9 +786,10 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     return `<div class="lobby">
       <section class="ocard intro">
         <div class="fan" aria-hidden="true">${face('Ah', ' t1')}${face('Ks', ' t2')}</div>
-        <h3>Покер со своими</h3>
+        <h3>Приватный покер</h3>
         <p>До девяти за столом. Фишки ненастоящие, их раздаёт тот, кто создал стол.</p>
       </section>
+      <div class="tern-nav"><button data-do="look">Вид стола</button><button data-do="ranks">Комбинации</button></div>
       ${memory.hasTables() ? '' : back}
       ${memory.lobby()}
       ${memory.canCreate() ? `<div class="create-table">
@@ -793,7 +820,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
           <button class="cta" type="button" data-do="join">Войти</button>
         </div>
       </section>
-      <button class="link other" type="button" data-do="ranks">Комбинации покера</button>
+
     </div>`;
   }
 
@@ -856,7 +883,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const state = t.hand && me.folded ? 'пас' : me.allIn && t.hand ? 'олл-ин' : '';
     const chips = stage?.hands.has(t.you.seat!) ? 'олл-ин' : `${chipsText(me.chips)}${state ? ` · ${state}` : ''}`;
     return `<p class="made${up ? '' : ' hint'}">${esc(label)}</p>
-      <div class="mrow2">${eq}<span class="whoami">${avatar(me.userId, me.name, me.photo)}<span><b>${esc(me.name)}</b><small>${chips}</small></span></span></div>`;
+      <div class="mrow2">${eq}<span class="whoami">${avatar(me.userId, me.name, me.photo, me.portrait)}<span><b>${esc(me.name)}</b><small>${chips}</small></span></span></div>`;
   }
 
   function actsView(t: TableView): string {
@@ -992,7 +1019,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         const where = m.seat !== null ? `место ${m.seat + 1}` : 'смотрит';
         return `<li class="${open ? 'open' : ''}">
           <div class="mrow">
-            <span class="ava sm${m.online ? '' : ' off'}">${avatar(m.userId, m.name, photoOf(m.userId))}</span>
+            <span class="ava sm${m.online ? '' : ' off'}">${avatar(m.userId, m.name, photoOf(m.userId), t.seats.find(s=>s?.userId===m.userId)?.portrait)}</span>
             <span class="mname"><b>${esc(m.name)}${m.userId === t.you.userId ? ' <em>ты</em>' : ''}${m.userId === t.creatorId ? ' <em>создатель</em>' : ''}</b><small>${where}</small></span>
             <span class="mchips">${chipsText(m.chips)}</span>
             ${plus}
@@ -1044,7 +1071,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       <div class="sbody">
         <div class="otiles">
           <button type="button" data-do="ranks"><svg><use href="#i-ranks" /></svg>Комбинации</button>
-          <button type="button" data-do="evening"><svg><use href="#i-hist" /></svg>Итоги вечера</button>
+          <button data-do="focus">${root.classList.contains('immersive')?'Вернуть чат':'Погружение'}</button>
+          <button data-do="night">${root.classList.contains('night')?'Дневная тема':'Ночная тема'}</button>
+          <button type="button" data-do="evening" ><svg><use href="#i-hist" /></svg>Итоги вечера</button>
           <button type="button" data-do="look"><svg><use href="#i-felt" /></svg>Вид стола</button>
           ${t.lastHand && !myTurn(t) && !felt.stage() ? '<button type="button" data-do="replay"><svg><use href="#i-hist" /></svg>Повтор №' + t.lastHand.id + '</button>' : ''}
           ${memory.tiles()}
@@ -1069,8 +1098,10 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       (b) => `<button type="button" class="swatch back-${b.id}${look.back === b.id ? ' on' : ''}" aria-pressed="${look.back === b.id}" data-do="back" data-id="${b.id}"><i class="cb"></i><span>${b.name}</span></button>`,
     ).join('');
     return `<section class="sheet osheet" role="dialog" aria-modal="true" aria-labelledby="look-title">
-      ${sheetHead('look-title', 'Вид стола', 'Только у тебя, на этом устройстве')}
+      ${sheetHead('look-title', 'Вид стола', 'Аватар виден за столом, оформление — только тебе')}
       <div class="sbody">
+      ${os?.table ? `<div class="sgroup"><p class="lbl">Аватар за этим столом</p><div class="portraits">${Array.from({length:30},(_,i)=>`<button data-do="portrait" data-index="${i}" aria-label="Портрет ${i+1}" aria-pressed="${os?.table?.seats.find(s=>s?.userId===os?.table?.you.userId)?.portrait===i}">${avatar('','',null,i)}</button>`).join('')}</div></div>
+      <p class="note">Побед в профиле за этим столом · ${memory.wins()}. В режиме «Обычная» за одну победу появляется бронзовая рамка, за пять — звёздная. Видишь только ты. Учитываются последние 200 раздач на этом устройстве.</p>` : ''}
       <div class="sgroup"><p class="lbl">Моя рамка</p><div class="swatches frames">${frames}</div></div>
       <div class="sgroup"><p class="lbl">Сукно</p><div class="swatches felts">${felts}</div></div>
       <div class="sgroup"><p class="lbl">Рубашка карт</p><div class="swatches backs">${backs}</div></div>
@@ -1103,6 +1134,9 @@ export function mountOnline(host: OnlineHost): OnlineApi {
 
   function eveningView(t: TableView | null): string {
     const e = t && evening?.tableId === t.id ? evening : null;
+    const roles = ['Душа компании', 'Талисман стола', 'Искра вечера', 'Звезда Тёрна',
+      'Сердце колоды', 'Капитан улыбок', 'Солнце стола', 'Маэстро фишек', 'Друг удачи'];
+    let role = 0;
     const rows = e
       ? standings(e)
           .map((r, i) => {
@@ -1118,6 +1152,12 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     return `<section class="sheet osheet tall" role="dialog" aria-modal="true" aria-labelledby="evening-title">
       ${sheetHead('evening-title', 'Итоги вечера', sub)}
       <div class="sbody">
+        ${e && rows ? `<p class="note">Шуточные титулы вечера</p><div class="honours">${standings(e).map(x=>{
+          const title = e.biggest?.winners.length === 1 && e.biggest.winners[0] === x.userId
+            ? 'Гроза банка' : roles[role] ?? ('Звезда вечера №' + (role+1));
+          if (title !== 'Гроза банка') role++;
+          return `<article><small>${title}</small><b>${esc(x.name)}</b><strong>${signed(x.net)}</strong></article>`;
+        }).join('')}</div>` : ''}
         ${big}
         ${rows ? `<ol class="standings">${rows}</ol>` : '<p class="note">Когда сыграете первую раздачу, здесь появится, кто сколько выиграл.</p>'}
         <p class="note">Считаются раздачи, которые застал этот телефон. Новый вечер начинается после шести часов без игры.</p>
@@ -1281,6 +1321,31 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     const t = os?.table ?? null;
     const d = el.dataset;
     switch (d.do) {
+      case 'portrait':
+        if (t) send({t:'portrait',index:Number(d.index)});
+        return;
+      case 'voice':
+        if (t && os?.phase==='open') voice.open(t.you.seat!==null);
+        return;
+      case 'night':
+        host.write('tern-night',root.classList.toggle('night')?'1':'0');
+        return render();
+      case 'focus':
+        root.classList.toggle('immersive');
+        return closeSheet();
+      case 'playback': {
+        if (!t?.lastHand || sheet!=='replay') return;
+        if (replayTimer) { pauseReplay(); return render(); }
+        const end = replayFrames(t.lastHand).length-1;
+        if (!end) return flash('Доступен только итог');
+        if (replayStep>=end) replayStep=0;
+        replayTimer=window.setInterval(()=>{
+          if (sheet!=='replay' || replayStep>=end) return pauseReplay();
+          if (++replayStep>=end) pauseReplay();
+          renderSheet();
+        },1100);
+        return renderSheet();
+      }
       case 'redeem': return void access('redeem');
       case 'pass-list': return void access('list');
       case 'pass-issue': return void access('issue');
@@ -1329,6 +1394,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
         replayStep = 0;
         return openSheet('replay');
       case 'seek':
+        pauseReplay();
         replayStep = Number(d.step);
         return render();
       case 'invite':
@@ -1464,6 +1530,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
   root.addEventListener('input', (event) => {
     const el = event.target as HTMLInputElement;
     if (el.dataset.seek !== undefined) {
+      pauseReplay();
       replayStep = Number(el.value);
       return render();
     }
@@ -1527,6 +1594,7 @@ export function mountOnline(host: OnlineHost): OnlineApi {
     isOpen: () => opened,
     hasBack: () => opened && (raising || !!sheet || tour.hasBack()),
     back() {
+      if (root.querySelector(".voice-box[open]")) return voice.reset();
       if (secret.open) return hideSecret();
       if (raising) {
         raising = false;
@@ -1536,6 +1604,8 @@ export function mountOnline(host: OnlineHost): OnlineApi {
       tour.back();
     },
     hide() {
+      voice.reset();
+      pauseReplay();
       invalidateSecret();
       opened = false;
       root.hidden = true;
