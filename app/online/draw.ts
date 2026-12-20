@@ -46,7 +46,13 @@ export function initials(name: string): string {
 }
 
 /** Photo when Telegram gave one, initials on a coloured disc under it in case the photo fails. */
-export function avatar(id: string, name: string, photo: string | null | undefined): string {
+export function avatar(id: string, name: string, photo: string | null | undefined, portrait?: number): string {
+  if (portrait !== undefined && Number.isInteger(portrait) && portrait >= 0 && portrait < 30) {
+    const tile = portrait < 9 ? portrait : portrait < 18 ? [0,2,3,4,5,7,8,9,10][portrait-9]! : portrait-18;
+    const cols = portrait < 9 ? 3 : 4;
+    return `<span class="face selected p${portrait<9?0:portrait<18?1:2}" style="--pos:${tile%cols*100/(cols-1)}% ${Math.floor(tile/cols)*50}%"></span>`;
+  }
   const img = photo && /^https:\/\//.test(photo) ? `<img src="${esc(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : '';
-  return `<span class="face" style="--hue:${hueOf(id)}"><b>${esc(initials(name))}</b>${img}</span>`;
+  const tile = [...id].reduce((n, c) => (31 * n + c.charCodeAt(0)) % 9, 0);
+  return `<span class="face" style="--hue:${hueOf(id)};--portrait:${tile % 3 * 50}% ${Math.floor(tile / 3) * 50}%"><b>${esc(initials(name))}</b>${img}</span>`;
 }

@@ -61,6 +61,8 @@ export interface MemoryDeps {
 export interface Memory {
   lobby(): string;
   /** «Мои столы» has something to show, so the lobby can drop its plain «back to the table» button. */
+  wins(): number;
+  canCreate(): boolean;
   hasTables(): boolean;
   view(name: MemorySheet, t: TableView | null): string;
   needsTable(name: MemorySheet): boolean;
@@ -101,6 +103,8 @@ const tg = () => window.Telegram?.WebApp;
 
 export function mountMemory(d: MemoryDeps): Memory {
   const profile = localProfile(d);
+  let canCreate = false;
+  let generation = 0;
   let tables: Load<MyTable[]> = idle();
   let rating: Load<Rating> = idle();
   let mine: Load<Awards> = idle();
@@ -146,6 +150,7 @@ export function mountMemory(d: MemoryDeps): Memory {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 7000);
     try {
+      if (tableId && !path.startsWith('/memory/tables')) path += (path.includes('?') ? '&' : '?') + 'table=' + tableId;
       const res = await fetch(`${d.server}${path}`, {
         ...init,
         headers: { Authorization: auth, ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
@@ -163,10 +168,12 @@ export function mountMemory(d: MemoryDeps): Memory {
   }
 
   async function load<T>(get: () => Load<T>, set: (l: Load<T>) => void, path: string, read: (body: unknown) => T | null): Promise<void> {
+    const epoch = generation;
     const before = get();
     set({ status: 'loading', data: before.data, at: before.at } as Load<T>);
     d.redraw();
     const a = await call(path);
+    if (generation !== epoch) return;
     const data = a.ok ? read(a.body) : null;
     set(data !== null ? { status: 'ok', data, at: Date.now() } : { status: 'error', data: get().data, at: Date.now() });
     d.redraw();
@@ -180,7 +187,10 @@ export function mountMemory(d: MemoryDeps): Memory {
         for (const t of l.data ?? []) for (const p of t.players) remember(p);
       },
       '/memory/tables',
-      (b) => readList<MyTable>(b, 'tables'),
+      (b) => {
+        canCreate = (b as { canCreate?: boolean } | null)?.canCreate === true;
+        return readList<MyTable>(b, 'tables');
+      },
     );
 
   const loadRating = () =>
@@ -458,7 +468,9 @@ export function mountMemory(d: MemoryDeps): Memory {
 
   async function checkAwards(me: string): Promise<void> {
     awardTimer = null;
+    const epoch = generation;
     const a = await call('/memory/achievements');
+    if (epoch !== generation) return;
     const got = a.ok ? readAwards(a.body) : null;
     if (!got || got.userId !== me) return;
     if (knownFor !== me) {
@@ -583,13 +595,15 @@ export function mountMemory(d: MemoryDeps): Memory {
   }
 
   async function fetchShare(h: PlayedHand, again = true): Promise<void> {
+    const epoch = generation;
     const key = shareKey(h);
     shares.set(key, { status: 'loading', data: null, at: 0 });
     d.redraw();
     const a = await call(`/memory/tables/${h.tableId}/hands/${h.id}/share`);
+    if (epoch !== generation) return;
     const s = a.ok ? readShare(a.body) : null;
     if (!s && again && !a.ok && a.code === 'not_found') {
-      setTimeout(() => void fetchShare(h, false), 1500);
+      setTimeout(() => { if (epoch === generation) void fetchShare(h, false); }, 1500);
       return;
     }
     shares.set(key, s ? { status: 'ok', data: s, at: Date.now() } : { status: 'error', data: null, at: Date.now() });
@@ -738,6 +752,8 @@ export function mountMemory(d: MemoryDeps): Memory {
 
   return {
     lobby,
+    wins: () => profile.wins(),
+    canCreate: () => canCreate && tables.status === 'ok',
     hasTables: () => !!tables.data?.length,
     view(name, t) {
       if (name === 'rating') return ratingView();
@@ -783,7 +799,17 @@ export function mountMemory(d: MemoryDeps): Memory {
       lastHand = -1;
       openHand = null;
       hideToast();
-      tables = { ...tables, at: 0 } as Load<MyTable[]>;
+      generation++;
+      tables = idle();
+      rating = idle();
+      mine = idle();
+      people.clear();
+      stats.clear();
+      awardsOf.clear();
+      shares.clear();
+      player = null;
+      hands = [];
+      queue.length = 0;
     },
   };
 }

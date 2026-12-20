@@ -45,14 +45,16 @@ Online Hold'em with friends (virtual chips) lives in `server/`: a Cloudflare Wor
 ```bash
 cd server
 npm install
-cp .dev.vars.example .dev.vars   # DEV_AUTH=1 for fake users, BOT_TOKEN (never committed)
 npm test
 npm run typecheck
-npm run dev      # wrangler dev on http://localhost:8787, no Cloudflare account needed
-npm run smoke    # against the running dev server: needs DEV_AUTH=1 in .dev.vars
+npm run smoke
 ```
 
-The game logic (`hand.ts`, `table.ts`, `deal.ts`, `view.ts`, `room.ts`) is plain TypeScript and is tested without wrangler; `table-room.ts` only connects it to sockets, storage and alarms.
+The smoke suite starts a disposable loopback Worker with synthetic signed Mini App users and in-memory storage. Outbound calls are blocked. No external server, account, environment file or Telegram client is needed. The former smoke flow using fake dev logins against a running server is retired. Leave `DEV_AUTH` unset. Enabling it locks private tables. The same suite exercises the original cash, tournament, rules, variants, chat and history scenarios after admission.
+
+From the repository root, `node test/private-access.mjs` and `node test/menu-back.mjs` use local Playwright Chromium and WebKit with intercepted requests and simulated Telegram events. Set `PLAYWRIGHT_MODULE` to an installed playwright-core entry if needed. These are browser checks. Real Telegram and device acceptance remain separate.
+
+See [private table access](server/PROTOCOL.md#private-table-access) before enabling online tables. The odds calculator works independently.
 
 ## Evening and trainer
 

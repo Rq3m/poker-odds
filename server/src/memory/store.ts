@@ -315,29 +315,32 @@ export class LedgerStore {
     this.sql.run('UPDATE tables SET title = ? WHERE id = ?', title, to.id);
   }
 
-  rating(userId: string, month: string): { month: string; allTime: RatingRow[]; monthly: RatingRow[] } {
+  rating(userId: string, month: string, scope?: string[]): { month: string; allTime: RatingRow[]; monthly: RatingRow[] } {
     const query = (only: string | null) =>
       this.sql
         .run(
           `SELECT p.id, p.name, p.photo, SUM(s.net) AS net, COUNT(*) AS hands
            FROM seats s JOIN players p ON p.id = s.user_id
-           WHERE s.cash = 1 ${only ? 'AND s.month = ?' : ''} AND s.user_id IN (
-             SELECT DISTINCT b.user_id FROM seats a JOIN seats b ON b.table_id = a.table_id WHERE a.user_id = ?)
+           WHERE s.cash = 1 ${scope ? 'AND s.table_id IN (SELECT value FROM json_each(?))' : ''} ${only ? 'AND s.month = ?' : ''} AND s.user_id IN (
+             SELECT DISTINCT b.user_id FROM seats a JOIN seats b ON b.table_id = a.table_id WHERE a.user_id = ? ${scope ? 'AND a.table_id IN (SELECT value FROM json_each(?))' : ''})
            GROUP BY p.id ORDER BY net DESC, hands DESC, p.id`,
+          ...(scope ? [JSON.stringify(scope)] : []),
           ...(only ? [only, userId] : [userId]),
+          ...(scope ? [JSON.stringify(scope)] : []),
         )
         .map((r) => ({ ...toPerson(r), net: num(r.net), hands: num(r.hands) }));
     return { month, allTime: query(null), monthly: query(month) };
   }
 
-  stats(userIds: readonly string[]): PlayerStats[] {
+  stats(userIds: readonly string[], scope?: string[]): PlayerStats[] {
     if (!userIds.length) return [];
     const rows = this.sql.run(
       `SELECT user_id, COUNT(*) AS hands, SUM(vpip) AS vpip, SUM(pfr) AS pfr, SUM(aggr) AS aggr, SUM(calls) AS calls,
          SUM(saw_flop) AS saw_flop, SUM(showdown) AS showdown, SUM(won_showdown) AS won_showdown,
          MAX(CASE WHEN cash = 1 THEN won ELSE 0 END) AS biggest
-       FROM seats WHERE user_id IN (${userIds.map(() => '?').join(', ')}) GROUP BY user_id`,
+       FROM seats WHERE user_id IN (${userIds.map(() => '?').join(', ')}) ${scope ? 'AND table_id IN (SELECT value FROM json_each(?))' : ''} GROUP BY user_id`,
       ...userIds,
+      ...(scope ? [JSON.stringify(scope)] : []),
     );
     const byId = new Map(rows.map((r) => [str(r.user_id), r]));
     return userIds.map((id) => {

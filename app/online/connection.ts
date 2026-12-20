@@ -1,6 +1,6 @@
 import { KICKED_CLOSE, KICKED_HAND_CLOSE, UNAUTHORIZED_CLOSE, parseFrame, type ClientFrame } from './protocol.ts';
 
-const FINAL = new Set([UNAUTHORIZED_CLOSE, KICKED_CLOSE, KICKED_HAND_CLOSE]);
+const FINAL = new Set([4004, UNAUTHORIZED_CLOSE, KICKED_CLOSE, KICKED_HAND_CLOSE]);
 import type { OnlineEvent } from './state.ts';
 
 /** The part of a browser WebSocket the connection uses, so tests can hand in a fake one. */

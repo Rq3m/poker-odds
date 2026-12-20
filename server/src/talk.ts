@@ -45,10 +45,19 @@ export function cleanText(raw: unknown): string {
   return text;
 }
 
+import { validVoice, FORMAT } from './voice.ts';
+
 export class Talk {
   private readonly recent = new Map<string, number[]>();
 
   constructor(private readonly state: TableState) {}
+
+  voice(userId: string, format: unknown, data: unknown, now: number) {
+    this.seated(userId);
+    if (!validVoice(format, data)) throw new GameError('bad_voice');
+    this.limit(userId, now);
+    return { t: 'voice', from: userId, format: FORMAT, data };
+  }
 
   chat(userId: string, text: unknown, now: number): TalkFrame {
     return this.say(userId, cleanText(text), null, now);

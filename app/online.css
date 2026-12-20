@@ -2991,3 +2991,21 @@
 .online .mid:has(.rare:not(:empty)) .rare { bottom:calc(100% + 13px); }
 .online .seat.shown.top-row { margin-top:12px; }
 .online .seat.inv.top-row { margin-top:14px; }
+
+.online .private-pass {
+  max-width: min(90vw, 22rem);
+  border: none;
+  border-radius: 16px;
+  padding: 20px;
+  background: #16252b;
+  color: #fff;
+}
+.online .private-pass::backdrop { background: #000a; }
+.online .private-pass strong {
+  display: block;
+  margin: 16px 0;
+  font: 16px monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}

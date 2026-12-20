@@ -32,6 +32,7 @@ const ISSUED_KEPT = 30;
 const GROUP_LINK = /^https:\/\/t\.me\/[A-Za-z0-9_+\/-]{1,128}$/;
 
 export interface Member {
+  portrait?: number;
   id: string;
   name: string;
   photo?: string;

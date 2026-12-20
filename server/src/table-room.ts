@@ -1,3 +1,4 @@
+import { change, grant, owner, type Access, type PrivateEnv } from './access.ts';
 import { DurableObject } from 'cloudflare:workers';
 import { authenticate } from './auth.ts';
 import { GameError } from './errors.ts';
@@ -11,12 +12,10 @@ import { createTable, MAX_SEATS, restore, type TableState } from './table.ts';
 import type { TournamentConfig } from './tournament.ts';
 import type { Variant } from '../../src/engine/variants.ts';
 
-export interface Env {
+export interface Env extends PrivateEnv {
   TABLES: DurableObjectNamespace<TableRoom>;
   LEDGER: DurableObjectNamespace<Ledger>;
-  BOT_TOKEN?: string;
   BOT_NAME?: string;
-  DEV_AUTH?: string;
 }
 
 export interface TableInfo {
@@ -31,6 +30,9 @@ export interface TableInfo {
 }
 
 interface Attachment {
+  grant?: string;
+  pending?: boolean;
+  denied?: boolean;
   userId?: string;
   hidden?: boolean;
 }
@@ -38,6 +40,58 @@ interface Attachment {
 const KEY = 'table';
 
 export class TableRoom extends DurableObject<Env> {
+  private access: Access | null = null;
+
+  private configured() {
+    return this.access && this.access.owner === owner(this.env) &&
+      this.room?.state.creatorId === this.access.owner ? this.access : null;
+  }
+
+  private ticket(user: string) {
+    const access = this.configured();
+    return access ? grant(access, user, Date.now()) : undefined;
+  }
+
+  async allowed(user: string) {
+    return !!this.ticket(user);
+  }
+
+  async manage(user: string, body: Record<string, unknown>) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const current = this.configured();
+      if (!current) return { error: 'denied' };
+      const next = structuredClone(current);
+      const result = await change(next, user, body);
+      // Persist consumption and identity binding as one record before releasing the gate.
+      await this.ctx.storage.transaction(async tx => {
+        await tx.put('access', next);
+        await this.schedule(Date.now(), tx, next);
+      });
+      this.access = next;
+      this.connections();
+      return result;
+    });
+  }
+
+  private async schedule(
+    now: number,
+    storage: Pick<DurableObjectStorage, 'setAlarm' | 'deleteAlarm'> = this.ctx.storage,
+    access = this.access,
+  ) {
+    const wake = this.room!.table.nextWake(now);
+    const expiries = access?.passes.filter(p => p.user).map(p => p.expires) ?? [];
+    const next = Math.min(wake ?? Infinity, ...expiries);
+    if (next === Infinity) await storage.deleteAlarm();
+    else await storage.setAlarm(next);
+  }
+
+  private deny(ws: WebSocket) {
+    try {
+      ws.serializeAttachment({ denied: true });
+      ws.close(4004, 'access_required');
+    } catch {}
+  }
+
   private room: Room | null = null;
   private recorder: Recorder | null = null;
 
@@ -46,7 +100,9 @@ export class TableRoom extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
     ctx.blockConcurrencyWhile(async () => {
       const state = await ctx.storage.get<TableState>(KEY);
+      this.access = await ctx.storage.get<Access>('access') ?? null;
       if (state) this.room = this.open(restore(state));
+      this.connections();
     });
   }
 
@@ -69,16 +125,18 @@ export class TableRoom extends DurableObject<Env> {
     tournament?: TournamentConfig;
     seed?: TableSeed;
   }) {
+    if (init.creatorId !== owner(this.env)) throw new Error('forbidden');
     if (this.room) throw new Error('table exists');
     this.room = this.open(createTable({ ...init, now: Date.now() }));
     if (init.seed) plant(this.room.table, init.seed);
-    await this.ctx.storage.put(KEY, this.room.state);
+    this.access = { owner: init.creatorId, passes: [], serial: 0, attempts: {}, minute: 0 };
+    await this.ctx.storage.put({ [KEY]: this.room.state, access: this.access });
     this.recorder!.opened(this.room.state);
   }
 
-  async info(): Promise<TableInfo | null> {
+  async info(user: string): Promise<TableInfo | null> {
     const s = this.room?.state;
-    if (!s) return null;
+    if (!s || !this.ticket(user)) return null;
     const t = s.tournament;
     return {
       id: s.id,
@@ -115,10 +173,13 @@ export class TableRoom extends DurableObject<Env> {
     const att = (ws.deserializeAttachment() ?? {}) as Attachment;
     const now = Date.now();
 
+    if (att.denied || att.pending) return;
     if (!att.userId) {
+      ws.serializeAttachment({ pending: true } satisfies Attachment);
       let initData: unknown;
       try {
-        initData = parseMessage(data).initData;
+        const hello = parseMessage(data);
+        if (hello.t === 'hello') initData = hello.initData;
       } catch (e) {
         if (!(e instanceof GameError)) throw e;
       }
@@ -128,6 +189,8 @@ export class TableRoom extends DurableObject<Env> {
         ws.close(4001, 'unauthorized');
         return;
       }
+      const ticket = this.ticket(user.id);
+      if (!ticket) return this.deny(ws);
       try {
         room.table.join(user.id, user.name, user.photo);
       } catch (e) {
@@ -136,14 +199,16 @@ export class TableRoom extends DurableObject<Env> {
         ws.close(4003, e.code);
         return;
       }
-      ws.serializeAttachment({ userId: user.id } satisfies Attachment);
+      ws.serializeAttachment({ userId: user.id, grant: ticket } satisfies Attachment);
       ws.send(JSON.stringify({ t: 'welcome', userId: user.id, name: user.name }));
       room.touch();
       await this.commit(now);
+      if (this.ticket(user.id) !== ticket) return this.deny(ws);
       ws.send(room.chatLog());
       return;
     }
 
+    if (!att.grant || this.ticket(att.userId) !== att.grant) return this.deny(ws);
     let msg: Message;
     try {
       msg = parseMessage(data);
@@ -183,6 +248,10 @@ export class TableRoom extends DurableObject<Env> {
   async alarm(): Promise<void> {
     if (!this.room) return;
     const now = Date.now();
+    if (this.access?.passes.some(p => p.expires <= now)) {
+      this.access.passes = this.access.passes.filter(p => p.expires > now);
+      await this.ctx.storage.put('access', this.access);
+    }
     this.room.tick(now, this.presence().online);
     await this.commit(now);
   }
@@ -198,7 +267,8 @@ export class TableRoom extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === except) continue;
       const att = ws.deserializeAttachment() as Attachment | null;
-      if (att?.userId) out.push({ ws, userId: att.userId, hidden: !!att.hidden });
+      if (att?.userId && (!att.grant || this.ticket(att.userId) !== att.grant)) this.deny(ws);
+      else if (att?.userId) out.push({ ws, userId: att.userId, hidden: !!att.hidden });
     }
     return out;
   }
@@ -226,9 +296,7 @@ export class TableRoom extends DurableObject<Env> {
     const room = this.room!;
     const notice = room.table.turnNotice(this.presence(except).visible, now);
     await this.ctx.storage.put(KEY, room.state);
-    const wake = room.table.nextWake(now);
-    if (wake === null) await this.ctx.storage.deleteAlarm();
-    else await this.ctx.storage.setAlarm(wake);
+    await this.schedule(now);
     room.flush(this.peers(except));
     for (const id of room.kicked.splice(0)) {
       for (const c of this.connections()) if (c.userId === id) c.ws.close(4002, 'kicked');
@@ -239,7 +307,7 @@ export class TableRoom extends DurableObject<Env> {
 
   private async notify(userId: string): Promise<void> {
     const { BOT_TOKEN: token, BOT_NAME: bot } = this.env;
-    if (!token || !bot) return;
+    if (!token || !bot || !this.ticket(userId)) return;
     const s = this.room!.state;
     const result = await sendTurnNotice(fetch, token, bot, {
       userId,
@@ -247,6 +315,6 @@ export class TableRoom extends DurableObject<Env> {
       smallBlind: s.smallBlind,
       bigBlind: s.bigBlind,
     });
-    if (result === 'failed') console.warn(`turn notice to ${userId} failed`);
+    if (result === 'failed') console.warn('turn notice failed');
   }
 }

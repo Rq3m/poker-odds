@@ -2,13 +2,13 @@
 // An isolated production build, no .env, Telegram SDK, fonts, game server or external requests.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, mkdir } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build, preview } from 'vite';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 const outDir = await mkdtemp(join(tmpdir(), 'poker-desktop-'));
-const shots = join(homedir(), 'Pictures', 'poker-desktop');
+const shots = join(process.cwd(), 'preview', 'v2');
 await mkdir(shots, { recursive: true });
 const id = 'k3m9x2pq7a';
 const config = {
@@ -57,7 +57,10 @@ try {
         send(data) { window.sent.push(JSON.parse(data)); }
         close() {}
       };
-      window.frame = f => socket.onmessage({data:JSON.stringify(f)});
+      window.frame = f => {
+        if (f.t === 'state') window.state = f;
+        socket.onmessage({data:JSON.stringify(f)});
+      };
     });
     return p;
   }
@@ -78,22 +81,33 @@ try {
       const check = (a,b,label) => {
         for (const x of a) for (const y of b) {
           if (x !== y && Math.min(x.right,y.right)>Math.max(x.left,y.left) &&
-            Math.min(x.bottom,y.bottom)>Math.max(x.top,y.top)) problems.push(label);
+            Math.min(x.bottom,y.bottom)>Math.max(x.top,y.top)) problems.push(label+" "+[x.x,x.y,x.width,x.height,y.x,y.y,y.width,y.height].map(Math.round));
         }
       };
+      const selector = '.act, .slide button, [data-raise], .presets button, .side-chat input, .side-chat [data-do=t-send]';
+      const controls = boxes(selector);
+      if (innerWidth>=800) check(boxes('.otray button, .tbtn em'),[...people,...bets,...controls],'tray/table');
+      check(controls,controls,'controls');
+      check(controls,[...board,...bets,...people,...boxes('.mine')],'control/table');
+      for (const el of document.querySelectorAll(selector)) {
+        const r = el.getBoundingClientRect();
+        if (el.disabled || !el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) problems.push('blocked '+el.dataset.do);
+      }
       check(bets,bets,'bets');
       check(bets,center,'bet/center');
       check(bets,people,'bet/seat');
       check(people,board,'seat/board');
+      if (innerWidth>=900 || innerWidth<=430) check(boxes(".seat:not(.shown) .hold"),boxes(".seat .ava"),"backs/avatar");
       check(boxes('.dealer.on'),[...board,...bets],'dealer');
-      for (const rect of [...board,...bets,...boxes('.act, .side-chat, .mine, .seat .tag')]) {
+      for (const rect of [...board,...bets,...controls,...boxes('.side-chat, .mine, .seat .tag')]) {
         if (rect.left<0 || rect.top<0 || rect.right>innerWidth || rect.bottom>innerHeight) problems.push('clipped');
       }
       return problems;
     });
     assert.deepEqual(issues,[], JSON.stringify(game.viewportSize())+' '+issues);
   }
-  const sizes = [[1440,900],[1280,720],[1024,768],[320,740],[375,740]];
+  const sizes = [[1586,992],[860,640],[899,680],[900,600],[901,600],[960,600],[1024,640],[1366,768],[800,700],[1440,900],[1280,720],[1024,768],[320,740],[375,740]];
+  const full = '#online-fullscreen';
   const draft = '[data-talk-draft]';
   for (const [width,height] of sizes) {
     const size = {width,height};
@@ -156,21 +170,93 @@ try {
         if (!reveal && count===9) await game.click('[data-do=peek]');
         await checkTable();
         if (count===9 || count===5) await shot(game,(reveal?'showdown':'table')+count);
+        if (count===5 && !reveal && width>=1200) {
+          await game.evaluate(() => {
+            const t = state.table;
+            const places = [0,2,4,5,7];
+            t.seats = Array.from({length:9}, (_,i)=>t.seats[places.indexOf(i)] ?? null);
+            t.members.forEach((m,i)=>m.seat=places[i]);
+            Object.assign(t.hand,{button:4,sbSeat:5,bbSeat:7});
+            frame(state);
+          });
+          await game.click('[data-do=peek]');
+          await checkTable();
+          await shot(game,'spread5');
+        }
         if (count===9 && !reveal) {
           await game.click('[data-do=raise-open]');
           await checkTable();
           await shot(game,'raise');
-          await game.click('[data-do=raise-close]');
+          if (width>=800) {
+            await game.click('[data-do=raise-step][data-dir="1"]');
+            if (width>=900) {
+              await game.fill(draft,'Мой ход');
+              await game.setViewportSize({width:900,height:600});
+              await checkTable();
+              assert(await game.locator(draft).evaluate(el=>el===document.activeElement));
+              if (width===900) {
+                await game.click(full);
+                assert.equal(await game.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--host-top')), '48px');
+                await checkTable();
+                await shot(game,'fullscreen');
+                await game.click(full);
+              }
+              assert.equal(await game.inputValue(draft),'Мой ход');
+              await game.focus(draft);
+              await game.setViewportSize({width:899,height:680});
+              await game.waitForSelector('.side-chat',{state:'hidden'});
+              await checkTable();
+              await game.setViewportSize(size);
+              await game.waitForSelector('.side-chat');
+              assert.equal(await game.inputValue(draft),'Мой ход');
+            }
+            await checkTable();
+            assert.equal(await game.inputValue('[data-raise]'),'210');
+          }
+          if (width<900) await game.click('[data-do=raise-close]');
           await game.click('[data-do=t-chat]');
           await game.fill(draft,'Сыграем ещё?');
           await shot(game,'chat');
-          if (width<900) await game.click('.turn-back');
+          if (width>=800) {
+            const commands = () => game.evaluate(()=>sent.filter(m=>['chat','act'].includes(m.t)));
+            assert.deepEqual(await commands(),[]);
+            await game.keyboard.press('Enter');
+            const expected = [{t:'chat',text:'Сыграем ещё?'}];
+            assert.deepEqual(await commands(),expected);
+            assert.equal(await game.inputValue(draft),'');
+            if (width<900) await game.click('.turn-back');
+            else {
+              assert.equal(await game.inputValue('[data-raise]'),'210');
+              await game.click('[data-do=raise-close]');
+            }
+            for (const action of ['fold','call','check','raise']) {
+              await game.evaluate(action=>{
+                const t = state.table;
+                t.hand.id++;
+                t.seats[0].bet = action==='check'?100:50;
+                t.hand.pot = action==='check'?1800:1750;
+                t.you.legal.canCheck = action==='check';
+                t.you.legal.toCall = action==='check'?0:50;
+                frame(state);
+              },action);
+              await checkTable();
+              if (action==='raise') {
+                await game.click('[data-do=raise-open]');
+                await checkTable();
+                await game.click('[data-do=raise-step][data-dir="-1"]');
+                await game.click('[data-do=raise-step][data-dir="1"]');
+                assert.equal(await game.inputValue('[data-raise]'),'210');
+                await game.click('[data-do=raise-send]');
+              } else await game.click('[data-do='+action+']');
+              expected.push(action==='raise'?{t:'act',action,amount:210}:{t:'act',action});
+              assert.deepEqual(await commands(),expected);
+            }
+          } else await game.click('.turn-back');
         }
       }
     }
-    console.log(width,'ok');
+    console.log(width,height,'ok');
   }
-  const full = '#online-fullscreen';
   assert.equal(await game.getAttribute(full,'aria-label'),'На весь экран');
   await game.click(full);
   assert.equal(await game.getAttribute(full,'aria-label'),'Выйти из полного экрана');
